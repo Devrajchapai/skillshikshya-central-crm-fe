@@ -46,6 +46,8 @@ export interface FollowUpRow {
   /** Missed this many times and moved on; the day it was first due. */
   missedCount: number;
   missedSince?: string | null;
+  /** A cancelled one: "Cancelled by Mina on 4 Jan 2027: Duplicate". */
+  cancelled?: { reason?: string | null; byName?: string | null; at?: string | null };
 }
 
 function bucketOf(dueAt: string): FollowUpBucket {
@@ -71,6 +73,8 @@ export interface FollowUpListParams {
   missed?: boolean;
   /** Only this user's follow-ups (Mine). */
   assignedTo?: number;
+  /** The cancelled ones instead of the open ones, newest first. */
+  cancelled?: boolean;
 }
 
 /**
@@ -89,6 +93,7 @@ export function useFollowUps({
   origin,
   missed,
   assignedTo,
+  cancelled,
 }: FollowUpListParams) {
   const q = useDebouncedValue(search.trim(), 300);
   const filters = {
@@ -101,16 +106,18 @@ export function useFollowUps({
     origin: origin || undefined,
   };
 
+  // The cancelled ones take the same filters; the counts stay the open ones'.
+  const listFilters = cancelled ? { ...filters, open: undefined, status: "cancelled" } : filters;
   const query = useQuery({
-    queryKey: ["followups", "queue", { page, pageSize, due, missed, ...filters }],
+    queryKey: ["followups", "queue", { page, pageSize, due, missed, ...listFilters }],
     queryFn: () =>
       globalListsService.followups({
-        ordering: "scheduled_at",
+        ordering: cancelled ? "-scheduled_at" : "scheduled_at",
         page,
         page_size: pageSize,
-        due,
-        missed: missed || undefined,
-        ...filters,
+        due: cancelled ? undefined : due,
+        missed: (!cancelled && missed) || undefined,
+        ...listFilters,
       }),
     placeholderData: keepPreviousData,
   });
@@ -143,6 +150,10 @@ export function useFollowUps({
     bucket: f.due ?? bucketOf(f.scheduled_at),
     missedCount: f.missed_count ?? 0,
     missedSince: f.missed_since,
+    cancelled:
+      f.status === "cancelled"
+        ? { reason: f.cancel_reason, byName: f.cancelled_by_name, at: f.cancelled_at }
+        : undefined,
   }));
   const count = query.data?.count ?? 0;
   const counts: ApiFollowupSummary = summary.data ?? { overdue: 0, today: 0, upcoming: 0, total: 0 };
@@ -164,12 +175,21 @@ const NEXT_TOAST: Record<ApiFollowupNext, string> = {
 export function useCompleteFollowup() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ leadApiId, followupId, body }: { leadApiId: number; followupId: number; body: ApiCompleteFollowupBody }) =>
-      leadsService.completeFollowup(leadApiId, followupId, body),
-    onSuccess: (data, { body }) => {
+    mutationFn: ({
+      leadApiId,
+      followupId,
+      body,
+    }: {
+      leadApiId: number;
+      followupId: number;
+      body: ApiCompleteFollowupBody;
+      /** The toast, in place of the one for `next`. */
+      done?: string;
+    }) => leadsService.completeFollowup(leadApiId, followupId, body),
+    onSuccess: (data, { body, done }) => {
       // An action that set the lead aside says where it went.
       const parked = body.action != null && body.next !== "follow_up" ? data.lead.parked_as : "";
-      toast.success(parked ? NEXT_TOAST[parked] : NEXT_TOAST[body.next]);
+      toast.success(done ?? (parked ? NEXT_TOAST[parked] : NEXT_TOAST[body.next]));
       void qc.invalidateQueries({ queryKey: ["lead-actions"] });
       void qc.invalidateQueries({ queryKey: ["followups"] });
       void qc.invalidateQueries({ queryKey: ["lead"] });
@@ -215,6 +235,22 @@ export function useUpdateFollowup() {
       void qc.invalidateQueries({ queryKey: ["leads"] });
     },
     onError: (e) => toast.error(apiErrorMessage(e, "Could not save the follow-up")),
+  });
+}
+
+/** Cancel a pending or missed follow-up, with the reason why. Only its person may. */
+export function useCancelFollowup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ leadApiId, followupId, reason }: { leadApiId: number; followupId: number; reason: string }) =>
+      leadsService.cancelFollowup(leadApiId, followupId, reason),
+    onSuccess: () => {
+      toast.success("Follow-up cancelled");
+      void qc.invalidateQueries({ queryKey: ["followups"] });
+      void qc.invalidateQueries({ queryKey: ["lead"] });
+      void qc.invalidateQueries({ queryKey: ["leads"] });
+    },
+    onError: (e) => toast.error(apiErrorMessage(e, "Could not cancel the follow-up")),
   });
 }
 

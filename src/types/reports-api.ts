@@ -333,10 +333,25 @@ export interface BatchProfitRow extends BatchProfitFigures {
   /** Closed batches only. */
   closed_at: string | null;
   at_close: BatchProfitFigures | null;
+  /** The course id. */
+  course: number;
+  /** Profit as a percent of collected, one decimal ("66.7"); null when nothing was collected. */
+  margin: string | null;
+}
+
+/** One course's batches added up. */
+export interface BatchProfitCourse extends BatchProfitFigures {
+  course: number;
+  course_name: string;
+  batches: number;
+  by_status: { upcoming: number; running: number; closed: number };
+  margin: string | null;
 }
 
 export interface BatchProfitReport {
   summary: BatchProfitFigures & { batches: number };
+  /** Per course, in name order. */
+  courses: BatchProfitCourse[];
   results: BatchProfitRow[];
   error?: string;
 }

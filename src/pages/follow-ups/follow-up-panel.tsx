@@ -44,6 +44,7 @@ import {
   splitFollowUp,
 } from "@/lib/leads-format";
 import { sameNumber, telHref, whatsappHref } from "@/lib/phone";
+import { cancelledLine } from "@/lib/followup-cancelled";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/pages/leads/components/lead-badges";
 import { LogCallDialog } from "@/pages/leads/components/log-call-dialog";
@@ -51,6 +52,7 @@ import { PaymentDialog } from "@/pages/leads/components/enrollment-dialogs";
 import { CallRecordingPlayer } from "@/pages/leads/components/voice-notes";
 import type { Activity } from "@/types/leads";
 import type { ApiFollowup, ApiTimelineItem } from "@/types/leads-api";
+import { CancelFollowUpDialog } from "./cancel-follow-up-dialog";
 import { ChangeCounselorDialog } from "./change-counselor-dialog";
 import { CompleteFollowUpDialog } from "./complete-follow-up-dialog";
 import { ScheduleFollowUpDialog } from "./schedule-follow-up-dialog";
@@ -99,6 +101,7 @@ function ThisFollowUp({
   const [mode, setMode] = useState<"move" | null>(null);
   const [moveTo, setMoveTo] = useState<When | null>(null);
   const [changing, setChanging] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const update = useUpdateFollowup();
   const takeOver = useTakeOverFollowup();
   const mine = useIsMine()(f.assigned_to);
@@ -160,7 +163,7 @@ function ThisFollowUp({
               <dd className="text-foreground">{formatDue(f.reminder_at)}</dd>
             </>
           )}
-          {f.completed_at && (
+          {f.completed_at && f.status !== "cancelled" && (
             <>
               <dt>{f.status === "completed" ? "Completed" : "Closed"}</dt>
               <dd className="text-foreground">{formatDateTime(f.completed_at)}</dd>
@@ -177,6 +180,7 @@ function ThisFollowUp({
             </>
           )}
         </dl>
+        {f.status === "cancelled" && <p className="text-muted-foreground text-sm">{cancelledLine(f)}</p>}
         {!pending && f.notes && <p className="bg-muted/50 rounded-lg p-2.5 text-sm whitespace-pre-wrap">{f.notes}</p>}
       </div>
 
@@ -222,14 +226,7 @@ function ThisFollowUp({
             variant="ghost"
             className="text-muted-foreground ml-auto"
             disabled={busy}
-            onClick={() =>
-              update.mutate({
-                leadApiId,
-                followupId: f.id,
-                payload: { status: "cancelled" },
-                done: "Follow-up cancelled",
-              })
-            }
+            onClick={() => setCancelling(true)}
           >
             <Ban /> Cancel
           </Button>
@@ -251,6 +248,10 @@ function ThisFollowUp({
         </div>
       )}
 
+      <CancelFollowUpDialog
+        target={cancelling ? { leadApiId, followupId: f.id, purpose: f.purpose } : null}
+        onClose={() => setCancelling(false)}
+      />
       <ChangeCounselorDialog
         open={changing}
         onClose={() => setChanging(false)}
@@ -334,8 +335,8 @@ function HistoryRow({ item, leadApiId, onSelect }: { item: HistoryItem; leadApiI
         className="hover:bg-accent/50 -mx-2 flex w-[calc(100%+1rem)] cursor-pointer gap-3 rounded-lg px-2 py-2.5 text-left"
       >
         <Icon className={cn("mt-0.5 size-4 shrink-0", state.tone)} />
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="text-sm">
+        <div className={cn("min-w-0 flex-1 space-y-1", f.status === "cancelled" && "opacity-70")}>
+          <p className={cn("text-sm", f.status === "cancelled" && "line-through decoration-1")}>
             <span className="font-medium">Follow-up {state.label.toLowerCase()}</span>
             {f.purpose && <span className="text-muted-foreground"> · {f.purpose}</span>}
           </p>
@@ -347,6 +348,9 @@ function HistoryRow({ item, leadApiId, onSelect }: { item: HistoryItem; leadApiI
               .filter(Boolean)
               .join(" · ")}
           </p>
+          {f.status === "cancelled" && (
+            <p className="text-muted-foreground line-clamp-2 text-xs">{cancelledLine(f)}</p>
+          )}
           {f.notes && <p className="line-clamp-3 text-sm whitespace-pre-wrap">{f.notes}</p>}
         </div>
       </button>
@@ -626,6 +630,7 @@ function PanelBody({ target }: { target: FollowUpTarget }) {
                 isConverted: lead?.isConverted,
                 statusId: lead?.statusId,
                 courseId: lead?.primaryCourseId,
+                courseName: course,
               }
             : null
         }

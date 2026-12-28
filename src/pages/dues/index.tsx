@@ -1,7 +1,8 @@
-import { X } from "lucide-react";
+import { BookOpen, MessageCircle, Phone, UserRound, Wallet, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { MonthPicker } from "@/components/month-picker";
+import { RowActions } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -16,10 +17,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useRole } from "@/context/role";
 import { useDueInMonth, useWhoOwes } from "@/hooks/use-reports";
 import { daysText } from "@/lib/due-dates";
 import { formatDate, formatNPR, formatPhone } from "@/lib/leads-format";
+import { telHref, whatsappHref } from "@/lib/phone";
 import { cn } from "@/lib/utils";
+import { PaymentDialog } from "@/pages/leads/components/enrollment-dialogs";
 import type { DuesPerson, OwedGroup, WhoOwesReport } from "@/types/reports-api";
 
 function money(value: string | null | undefined) {
@@ -98,6 +102,45 @@ function Course({ row }: { row: DuesPerson }) {
         )}
       </p>
     </>
+  );
+}
+
+/** Call, WhatsApp and Record payment in the row as room allows; all of them, and the lead and enrollment, in "…". */
+function DueActions({ row, onPay }: { row: DuesPerson; onPay?: (row: DuesPerson) => void }) {
+  const phone = row.phone;
+  return (
+    <RowActions
+      menuLabel={`Actions for ${row.name}`}
+      actions={[
+        !!phone && { key: "call", label: "Call", icon: <Phone />, href: telHref(phone), inline: "always", iconOnly: true },
+        !!phone && {
+          key: "whatsapp",
+          label: "WhatsApp",
+          icon: <MessageCircle />,
+          href: whatsappHref(phone),
+          external: true,
+          inline: "medium",
+          iconOnly: true,
+        },
+        !!onPay && { key: "pay", label: "Record payment", icon: <Wallet />, onSelect: () => onPay(row), inline: "medium" },
+        { key: "lead", label: "Open student", icon: <UserRound />, href: `/leads/${row.lead}`, inline: "menu", separator: true },
+        { key: "enrollment", label: "Open enrollment", icon: <BookOpen />, href: `/enrollments/${row.enrollment}`, inline: "menu" },
+      ]}
+    />
+  );
+}
+
+/** Record payment from a dues row: the student's enrollment is picked already. */
+function DuePayment({ row, onClose }: { row: DuesPerson | null; onClose: () => void }) {
+  return (
+    <PaymentDialog
+      open={row != null}
+      onClose={onClose}
+      leadId={row?.lead}
+      leadName={row?.name}
+      enrollmentApiId={row?.enrollment}
+      converted
+    />
   );
 }
 
@@ -247,6 +290,8 @@ function WhoOwes() {
   });
   const s = data?.summary;
   const rows = data?.results ?? [];
+  const canPay = useRole().can("payment.record");
+  const [paying, setPaying] = useState<DuesPerson | null>(null);
 
   function pick(f: OwedFilter) {
     setFilter(f);
@@ -313,14 +358,15 @@ function WhoOwes() {
                 <TableHead className="text-right">Due</TableHead>
                 <TableHead className="text-right">Late</TableHead>
                 <TableHead>Days late</TableHead>
-                <TableHead className="pr-6">Next due</TableHead>
+                <TableHead>Next due</TableHead>
+                <TableHead className="pr-6" />
               </TableRow>
             </TableHeader>
             <TableBody>
               <TableState
                 loading={isLoading}
                 empty={!rows.length}
-                cols={7}
+                cols={8}
                 error={data?.error}
               />
               {!isLoading &&
@@ -347,7 +393,7 @@ function WhoOwes() {
                       {Number(r.late) > 0 ? money(r.late) : "—"}
                     </TableCell>
                     <TableCell>{r.days_late > 0 ? daysText(r.days_late) : "—"}</TableCell>
-                    <TableCell className="pr-6">
+                    <TableCell>
                       {r.next_due_on ? (
                         <>
                           <p>{formatDate(r.next_due_on)}</p>
@@ -358,6 +404,9 @@ function WhoOwes() {
                       ) : (
                         "—"
                       )}
+                    </TableCell>
+                    <TableCell className="pr-6">
+                      <DueActions row={r} onPay={canPay ? setPaying : undefined} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -373,6 +422,7 @@ function WhoOwes() {
           />
         )}
       </div>
+      <DuePayment row={paying} onClose={() => setPaying(null)} />
     </div>
   );
 }
@@ -384,6 +434,8 @@ function DueInMonth() {
   const { data, isLoading } = useDueInMonth({ month: month || undefined });
   const s = data?.summary;
   const rows = data?.results ?? [];
+  const canPay = useRole().can("payment.record");
+  const [paying, setPaying] = useState<DuesPerson | null>(null);
 
   return (
     <div className="space-y-4">
@@ -406,14 +458,15 @@ function DueInMonth() {
               <TableHead>Course</TableHead>
               <TableHead className="text-right">Amount</TableHead>
               <TableHead className="text-right">Paid</TableHead>
-              <TableHead className="pr-6 text-right">Left</TableHead>
+              <TableHead className="text-right">Left</TableHead>
+              <TableHead className="pr-6" />
             </TableRow>
           </TableHeader>
           <TableBody>
             <TableState
               loading={isLoading}
               empty={!rows.length}
-              cols={6}
+              cols={7}
               error={data?.error}
             />
             {!isLoading &&
@@ -433,14 +486,18 @@ function DueInMonth() {
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{money(r.amount)}</TableCell>
                   <TableCell className="text-right tabular-nums">{money(r.paid)}</TableCell>
-                  <TableCell className="pr-6 text-right font-semibold tabular-nums">
+                  <TableCell className="text-right font-semibold tabular-nums">
                     {money(r.left)}
+                  </TableCell>
+                  <TableCell className="pr-6">
+                    <DueActions row={r} onPay={canPay ? setPaying : undefined} />
                   </TableCell>
                 </TableRow>
               ))}
           </TableBody>
         </Table>
       </div>
+      <DuePayment row={paying} onClose={() => setPaying(null)} />
     </div>
   );
 }

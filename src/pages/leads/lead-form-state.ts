@@ -2,6 +2,7 @@ import { buildCustomDataPayload } from "@/data/lead-adapters";
 import type { JoinType } from "@/types";
 import type { ApiLeadPayload } from "@/types/leads-api";
 import type { EducationLevel, LeadCustomData, LearningMode, Shift } from "@/types/leads";
+import type { CounsellingRemarksBody } from "@/types/physical-counselling";
 
 /** The lead form's fields, as typed (ids as strings, "" for none). */
 export interface LeadFormState {
@@ -74,6 +75,8 @@ export const EMPTY_LEAD_FORM: LeadFormState = {
 export interface NewLeadState {
   prefill?: Partial<LeadFormState>;
   prefillLabels?: { course?: string; source?: string };
+  /** Physical counselling remarks typed with Visited office on: saved once the lead is. */
+  prefillRemarks?: CounsellingRemarksBody | null;
 }
 
 /** Name, username and phone are each optional, but one is needed. */

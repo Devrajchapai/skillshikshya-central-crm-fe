@@ -143,6 +143,8 @@ export interface ApiLead {
   parked_as?: ApiLeadParked | "";
   parked_at?: string | null;
   parked_by_name?: string | null;
+  /** Interested in next batch: the batch they wait for and its follow-up (null when none). */
+  next_batch?: ApiLeadNextBatch | null;
   /** The last action picked on a call or follow-up (Settings › Actions). */
   action?: number | null;
   action_name?: string | null;
@@ -287,6 +289,12 @@ export interface ApiLeadCall {
   /** The action picked (Settings › Actions); it becomes the lead's action. */
   action?: number | null;
   action_name?: string | null;
+  /** Write only: with the next-batch action, the batch they wait for. */
+  next_batch?: ApiNextBatchBody;
+  /** Write only: the lead's main course becomes this one. */
+  switch_course?: number | null;
+  /** In the reply when switch_course was sent: the new main course. */
+  primary_course?: number | null;
   created_by?: number | null;
   created_by_name?: string;
   created_at: string;
@@ -351,6 +359,30 @@ export interface ApiFollowup {
   /** How many times it was missed and moved to the next day, and the day it was first due. */
   missed_count?: number;
   missed_since?: string | null;
+  /** Set when it was cancelled (cleared if it is reopened). */
+  cancel_reason?: string | null;
+  cancelled_by?: number | null;
+  cancelled_by_name?: string | null;
+  cancelled_at?: string | null;
+}
+
+/**
+ * Which batch an "Interested in next batch" lead waits for: a batch that exists,
+ * or the day one starts (and its course; the lead's when left out).
+ */
+export type ApiNextBatchBody = { course_batch: number } | { start_date: string; course?: number };
+
+/** A lead's `next_batch` on read: the batch (null when not made yet), its start and the follow-up a week before. */
+export interface ApiLeadNextBatch {
+  id: number;
+  course_batch: number | null;
+  course_batch_name: string | null;
+  course: number | null;
+  course_name: string | null;
+  start_date: string | null;
+  followup: number | null;
+  followup_at: string | null;
+  followup_status: string | null;
 }
 
 /** The lead tabs beside Dead leads. */
@@ -391,6 +423,8 @@ export interface ApiCompleteFollowupBody {
   talk_seconds?: number;
   /** The action picked (Settings › Actions). */
   action?: number | null;
+  /** next = next_batch (or a next-batch action): the batch they wait for. */
+  next_batch?: ApiNextBatchBody;
 }
 
 export interface ApiCompleteFollowupResult {
@@ -928,6 +962,11 @@ export interface ApiFollowupListRow {
   lead_course?: number | null;
   missed_count?: number;
   missed_since?: string | null;
+  /** Set when it was cancelled. */
+  cancel_reason?: string | null;
+  cancelled_by?: number | null;
+  cancelled_by_name?: string | null;
+  cancelled_at?: string | null;
 }
 
 export type ApiFollowupDue = "overdue" | "today" | "upcoming";

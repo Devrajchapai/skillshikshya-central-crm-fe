@@ -7,6 +7,7 @@ import AgentsPage from "@/pages/agents";
 import BatchProfitPage from "@/pages/batch-profit";
 import CallsPage from "@/pages/calls";
 import OnlineCounselingPage from "@/pages/online-counseling";
+import PhysicalCounsellingPage from "@/pages/physical-counselling";
 import EnquiriesReportPage from "@/pages/enquiries";
 import BatchesPage from "@/pages/batches";
 import BatchDetailPage from "@/pages/batches/batch-detail";
@@ -113,6 +114,7 @@ export default function App() {
           <Route path="/users" element={<UsersPage />} />
           <Route path="/roles" element={<RequireCaps caps="roles.view"><RolesPage /></RequireCaps>} />
           <Route path="/calls" element={<RequireCaps caps="calls.view"><CallsPage /></RequireCaps>} />
+          <Route path="/physical-counselling" element={<RequireCaps caps="leads.view"><PhysicalCounsellingPage /></RequireCaps>} />
           <Route path="/online-counseling" element={<RequireCaps caps="leads.view"><OnlineCounselingPage /></RequireCaps>} />
           <Route path="/call-minutes" element={<RequireCaps caps="minutes.view"><CallMinutesPage /></RequireCaps>} />
           <Route path="*" element={<NotFoundPage />} />

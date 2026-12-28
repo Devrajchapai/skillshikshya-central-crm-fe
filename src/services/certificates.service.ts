@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import type { Paginated } from "@/types";
 import type { CourseBatch } from "@/types";
+import type { CertificatesGiven } from "@/types/course-batches";
 import type {
   Certificate,
   CertificateListParams,
@@ -86,8 +87,12 @@ export const certificatesService = {
     return data;
   },
 
-  async completeShift(batchId: number, shiftId: number, reason: string) {
-    const { data } = await api.post<CourseBatch>(`/course-batches/${batchId}/shifts/${shiftId}/complete/`, { reason });
+  /** send: true Save and send, false Save only, left out the automatic Certificate email. */
+  async completeShift(batchId: number, shiftId: number, reason: string, send?: boolean) {
+    const { data } = await api.post<CourseBatch & { certificates?: CertificatesGiven }>(
+      `/course-batches/${batchId}/shifts/${shiftId}/complete/`,
+      { reason, ...(send === undefined ? {} : { send }) },
+    );
     return data;
   },
 

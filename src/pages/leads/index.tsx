@@ -1,8 +1,7 @@
 import { ArrowDownUp, ArrowRightLeft, ChevronDown, ChevronLeft, ChevronRight, Download, Mail, Plus, Trash2, Upload } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { isOrigin } from "@/lib/lead-origin";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -15,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
 import {
   Dialog,
   DialogContent,
@@ -59,6 +59,7 @@ import {
 import { useUsers } from "@/hooks/use-users";
 import { apiErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { courseBatchesService } from "@/services/batches.service";
 import { leadsService } from "@/services/leads.service";
 import { otjPartnersService } from "@/services/otj.service";
 import type { LeadListItem } from "@/types/leads";
@@ -74,11 +75,12 @@ import { LeadActionDialogs, type LeadAction, type LeadActionTarget } from "./com
 import { TransferDialog } from "./components/transfer-dialog";
 import { EmailComposer } from "./components/email-composer";
 import {
-  DEFAULT_FILTERS,
-  LeadFilters,
-  type LeadFilterOptions,
+  filtersFromQuery,
+  INTERESTED_DEFAULTS,
   type LeadFilterState,
-} from "./components/lead-filters";
+  writeFiltersToQuery,
+} from "@/lib/lead-filter-state";
+import { FilterDate, LeadFilters, type LeadFilterOptions } from "./components/lead-filters";
 import { LeadImportDialog } from "./components/lead-import-dialog";
 import { LeadSummaryCards } from "./components/lead-summary-cards";
 import { LeadSidePanel } from "./components/lead-side-panel";
@@ -110,11 +112,10 @@ export default function LeadsPage() {
   const tab: LeadTab = oldTab ? `action-${oldTab.id}` : isTab(tabParam) ? tabParam : "new";
   const openAction = (actionsQ.data ?? []).find((a) => tab === `action-${a.id}`) ?? null;
   const setAside = openAction?.kind === "not_interested" || openAction?.kind === "next_batch";
-  // ?origin=walk_in (from the dashboard cards) opens the list on those leads.
-  const [filters, setFilters] = useState<LeadFilterState>(() => {
-    const origin = searchParams.get("origin");
-    return isOrigin(origin) ? { ...DEFAULT_FILTERS, origin } : DEFAULT_FILTERS;
-  });
+  const nextBatchTab = openAction?.kind === "next_batch";
+  // The filters live in the URL as comma lists (?status=3,7&course=12,blank), so a
+  // link or a reload keeps them; ?origin=walk_in (the dashboard cards) still works.
+  const [filters, setFilters] = useState<LeadFilterState>(() => filtersFromQuery(searchParams));
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -135,7 +136,46 @@ export default function LeadsPage() {
   const statusesQ = useLeadStatuses();
   const sourcesQ = useLeadSources();
   const prioritiesQ = useLeadPriorities();
+  // The course filter searches the server; the import dialog keeps the first page.
   const coursesQ = useCourses(1, 100, "");
+  const [courseSearch, setCourseSearch] = useState("");
+  const courseHitsQ = useCourses(1, 50, courseSearch);
+  // Names of courses seen in any search, for picks that drop out of a later one.
+  const [courseLabels, setCourseLabels] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const seen = [...(coursesQ.data?.results ?? []), ...(courseHitsQ.data?.results ?? [])];
+    if (seen.length === 0) return;
+    setCourseLabels((prev) => {
+      const missing = seen.filter((c) => prev[String(c.id)] !== c.name);
+      if (missing.length === 0) return prev;
+      const next = { ...prev };
+      for (const c of missing) next[String(c.id)] = c.name;
+      return next;
+    });
+  }, [coursesQ.data, courseHitsQ.data]);
+  const onCourseSearch = useCallback((q: string) => setCourseSearch(q.trim()), []);
+  // Next batch tab: its batch filter, over upcoming and running batches.
+  const [batchSearch, setBatchSearch] = useState("");
+  const batchesQ = useQuery({
+    queryKey: ["course-batches", "interested-filter", batchSearch],
+    queryFn: () =>
+      courseBatchesService.list({
+        page_size: 50,
+        search: batchSearch || undefined,
+        status: ["upcoming", "running"],
+        ordering: "start_date",
+      }),
+    enabled: nextBatchTab,
+    staleTime: 60 * 1000,
+  });
+  const batchOptions = useMemo(
+    () =>
+      (batchesQ.data?.results ?? []).map((b) => ({
+        value: String(b.id),
+        label: [b.name, b.course_name].filter(Boolean).join(" · "),
+      })),
+    [batchesQ.data],
+  );
   const usersQ = useUsers(1, 100, "", true);
   const otjPartnersQ = useQuery({
     queryKey: ["otj", "partners", "options"],
@@ -150,10 +190,11 @@ export default function LeadsPage() {
       sources: (sourcesQ.data?.results ?? []).map((s) => ({ value: String(s.id), label: s.name })),
       priorities: (prioritiesQ.data?.results ?? []).map((p) => ({ value: String(p.id), label: p.name })),
       courses: (coursesQ.data?.results ?? []).map((c) => ({ value: String(c.id), label: c.name })),
+      courseHits: (courseHitsQ.data?.results ?? []).map((c) => ({ value: String(c.id), label: c.name })),
       counselors: (usersQ.data?.results ?? []).map((u) => ({ value: String(u.id), label: u.name })),
       otjPartners: (otjPartnersQ.data?.results ?? []).map((p) => ({ value: String(p.id), label: p.name })),
     }),
-    [statusesQ.data, sourcesQ.data, prioritiesQ.data, coursesQ.data, usersQ.data, otjPartnersQ.data],
+    [statusesQ.data, sourcesQ.data, prioritiesQ.data, coursesQ.data, courseHitsQ.data, usersQ.data, otjPartnersQ.data],
   );
 
   // Responded: the Last activity column shows the last call or the last other change.
@@ -165,16 +206,21 @@ export default function LeadsPage() {
     sort === "activity" ? (tab === "responded" ? ACTIVITY_ORDERING[view] : ANY_ACTIVITY_ORDERING) : newest;
   // What each person sees is decided by the backend.
   const { items, count, isLoading } = useLeadsList(filters, page, pageSize, ordering, tab);
+  // The Next batch tab's own filters do not narrow the other tabs' counts.
+  const countFilters = useMemo(() => ({ ...filters, ...INTERESTED_DEFAULTS }), [filters]);
   const tabCounts = useLeadCounts(
-    filters,
+    nextBatchTab ? countFilters : filters,
     tabs.map((t) => t.key),
   );
 
   function changeTab(next: LeadTab) {
     if (next === tab) return;
+    // Leaving the Next batch tab drops its batch and start-date filters.
+    const kept = { ...filters, ...INTERESTED_DEFAULTS };
+    if (nextBatchTab) setFilters(kept);
     setSearchParams(
       (prev) => {
-        const params = new URLSearchParams(prev);
+        const params = nextBatchTab ? writeFiltersToQuery(kept, new URLSearchParams(prev)) : new URLSearchParams(prev);
         if (next === "new") params.delete("tab");
         else params.set("tab", next);
         return params;
@@ -224,6 +270,12 @@ export default function LeadsPage() {
   function updateFilters(next: LeadFilterState) {
     setFilters(next);
     setPage(1);
+    // Search stays out of the URL; the rest is written only when it changed.
+    const before = writeFiltersToQuery(filters, new URLSearchParams()).toString();
+    const after = writeFiltersToQuery(next, new URLSearchParams()).toString();
+    if (before !== after) {
+      setSearchParams((prev) => writeFiltersToQuery(next, new URLSearchParams(prev)), { replace: true });
+    }
   }
   function toggle(id: string) {
     setSelected((prev) => {
@@ -358,6 +410,42 @@ export default function LeadsPage() {
             value={filters}
             onChange={updateFilters}
             options={options}
+            onCourseSearch={onCourseSearch}
+            coursesLoading={courseHitsQ.isFetching && !courseHitsQ.data}
+            courseLabels={courseLabels}
+            extra={
+              nextBatchTab && (
+                <>
+                  <span className="bg-border mx-1 hidden h-5 w-px sm:block" aria-hidden />
+                  <Combobox
+                    value={filters.interestedBatch === "all" ? "" : filters.interestedBatch}
+                    onChange={(v) => updateFilters({ ...filters, interestedBatch: v || "all" })}
+                    options={batchOptions}
+                    placeholder="All batches"
+                    searchPlaceholder="Search batches…"
+                    emptyText="No upcoming or running batches."
+                    onSearchChange={setBatchSearch}
+                    loading={batchesQ.isFetching && !batchesQ.data}
+                    className={cn(
+                      "h-9 w-auto max-w-[16rem] min-w-40 rounded-full",
+                      filters.interestedBatch !== "all" && "border-brand bg-brand/10 text-brand",
+                    )}
+                  />
+                  <FilterDate
+                    label="Starts from"
+                    value={filters.interestedFrom}
+                    max={filters.interestedTo || undefined}
+                    onChange={(v) => updateFilters({ ...filters, interestedFrom: v })}
+                  />
+                  <FilterDate
+                    label="to"
+                    value={filters.interestedTo}
+                    min={filters.interestedFrom || undefined}
+                    onChange={(v) => updateFilters({ ...filters, interestedTo: v })}
+                  />
+                </>
+              )
+            }
             sort={
               <Select
                 value={sort}

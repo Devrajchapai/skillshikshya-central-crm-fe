@@ -1,9 +1,10 @@
-import { CalendarClock, Check, Hand, Plus, Search } from "lucide-react";
+import { Ban, CalendarClock, Check, Eye, Hand, MessageCircle, Phone, Plus, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Chip } from "@/components/chips";
 import { CopyText } from "@/components/copy-text";
 import { OriginBadge } from "@/components/origin-badge";
+import { RowActions } from "@/components/row-actions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -24,8 +25,11 @@ import { useCourses } from "@/hooks/use-courses";
 import { FilterDate, FilterSelect } from "@/pages/leads/components/lead-filters";
 import { KEY_ORIGINS, ORIGINS } from "@/lib/lead-origin";
 import { formatDate, formatDue, formatPhone, relativeToToday, splitFollowUp } from "@/lib/leads-format";
+import { cancelledLine } from "@/lib/followup-cancelled";
+import { telHref, whatsappHref } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import type { ApiLeadOrigin } from "@/types/leads-api";
+import { CancelFollowUpDialog } from "./cancel-follow-up-dialog";
 import { type CompleteTarget, CompleteFollowUpDialog } from "./complete-follow-up-dialog";
 import { type FollowUpTarget, FollowUpPanel } from "./follow-up-panel";
 import { MissedBadge } from "./missed-badge";
@@ -37,7 +41,7 @@ const BUCKETS = [
   { key: "upcoming", label: "Upcoming", tone: "text-brand" },
 ] as const;
 
-type View = "all" | "overdue" | "today" | "tomorrow" | "upcoming" | "missed";
+type View = "all" | "overdue" | "today" | "tomorrow" | "upcoming" | "missed" | "cancelled";
 
 function FollowUpItem({
   row,
@@ -46,6 +50,7 @@ function FollowUpItem({
   active,
   onOpen,
   onComplete,
+  onCancel,
 }: {
   row: FollowUpRow;
   canComplete: boolean;
@@ -54,10 +59,12 @@ function FollowUpItem({
   active: boolean;
   onOpen: () => void;
   onComplete: () => void;
+  onCancel: () => void;
 }) {
   const takeOver = useTakeOverFollowup();
-  const overdue = row.bucket === "overdue";
-  const canAct = canComplete && row.leadApiId != null && row.followupId != null;
+  const cancelled = row.cancelled != null;
+  const overdue = row.bucket === "overdue" && !cancelled;
+  const canAct = canComplete && !cancelled && row.leadApiId != null && row.followupId != null;
   const key = row.origin && KEY_ORIGINS.includes(row.origin);
   return (
     <div
@@ -77,8 +84,8 @@ function FollowUpItem({
           aria-label={`Open ${row.leadName}`}
           className="absolute inset-0 cursor-pointer"
         />
-        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
-          {row.name && <span className="min-w-0 truncate">{row.name}</span>}
+        <p className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-semibold", cancelled && "opacity-70")}>
+          {row.name && <span className={cn("min-w-0 truncate", cancelled && "line-through decoration-1")}>{row.name}</span>}
           <OriginBadge origin={row.origin} sourceName={row.sourceName} />
           {row.payment && <Badge variant="warning">Payment</Badge>}
           <MissedBadge count={row.missedCount} since={row.missedSince} />
@@ -103,13 +110,22 @@ function FollowUpItem({
             </>
           )}
         </div>
+        {row.cancelled && (
+          <p className="text-muted-foreground truncate text-xs">
+            {cancelledLine({
+              cancelled_by_name: row.cancelled.byName,
+              cancelled_at: row.cancelled.at,
+              cancel_reason: row.cancelled.reason,
+            })}
+          </p>
+        )}
       </div>
-      <div className="shrink-0 text-right">
+      <div className={cn("shrink-0 text-right", cancelled && "text-muted-foreground line-through decoration-1")}>
         <p className={cn("text-sm font-medium", overdue && "text-destructive")}>
           {relativeToToday(row.dueAt)}
         </p>
         <p className="text-muted-foreground text-xs">{formatDue(row.dueAt)}</p>
-        {row.missedSince && (
+        {row.missedSince && !cancelled && (
           <p className="text-destructive text-xs">First due {formatDate(row.missedSince)}</p>
         )}
       </div>
@@ -118,21 +134,59 @@ function FollowUpItem({
           {row.assignedToName}
         </p>
       )}
-      {canAct && mine && (
-        <Button size="sm" variant="outline" onClick={onComplete}>
-          <Check /> Complete
-        </Button>
-      )}
-      {canAct && !mine && (
-        <Button
-          size="sm"
-          variant="outline"
-          loading={takeOver.isPending}
-          onClick={() => takeOver.mutate({ leadApiId: row.leadApiId!, followupId: row.followupId! })}
-        >
-          <Hand /> Take over
-        </Button>
-      )}
+      <RowActions
+        menuLabel={`Actions for ${row.leadName}`}
+        actions={[
+          !!row.phone && {
+            key: "call",
+            label: "Call",
+            icon: <Phone />,
+            href: telHref(row.phone),
+            inline: "always",
+            iconOnly: true,
+            variant: "ghost",
+          },
+          !!row.phone && {
+            key: "whatsapp",
+            label: "WhatsApp",
+            icon: <MessageCircle />,
+            href: whatsappHref(row.phone),
+            external: true,
+            inline: "medium",
+            iconOnly: true,
+            variant: "ghost",
+          },
+          canAct &&
+            mine && {
+              key: "complete",
+              label: "Complete",
+              icon: <Check />,
+              onSelect: onComplete,
+              inline: "medium",
+            },
+          canAct &&
+            !mine && {
+              key: "take-over",
+              label: "Take over",
+              icon: <Hand />,
+              loading: takeOver.isPending,
+              onSelect: () => takeOver.mutate({ leadApiId: row.leadApiId!, followupId: row.followupId! }),
+              inline: "medium",
+            },
+          canAct &&
+            mine && {
+              key: "cancel",
+              label: "Cancel follow-up",
+              icon: <Ban />,
+              onSelect: onCancel,
+              inline: "wide",
+              iconOnly: true,
+              variant: "ghost",
+              className: "text-muted-foreground",
+            },
+          { key: "open", label: "Open", icon: <Eye />, onSelect: onOpen, inline: "menu", separator: true },
+        ]}
+      />
     </div>
   );
 }
@@ -173,6 +227,16 @@ export default function FollowUpsPage() {
     setPanelOpen(true);
   }
   const [completing, setCompleting] = useState<CompleteTarget | null>(null);
+  const [cancelling, setCancelling] = useState<{
+    leadApiId: number;
+    followupId: number;
+    leadName: string;
+    purpose?: string;
+  } | null>(null);
+  function cancelRow(row: FollowUpRow) {
+    if (row.leadApiId == null || row.followupId == null) return;
+    setCancelling({ leadApiId: row.leadApiId, followupId: row.followupId, leadName: row.leadName, purpose: row.purpose });
+  }
   function completeRow(row: FollowUpRow) {
     if (row.leadApiId == null || row.followupId == null) return;
     setCompleting({
@@ -184,6 +248,7 @@ export default function FollowUpsPage() {
       isConverted: row.isConverted,
       statusId: row.statusId,
       courseId: row.courseId,
+      courseName: row.payment ? undefined : row.courseName,
     });
   }
   function closePanel() {
@@ -198,8 +263,9 @@ export default function FollowUpsPage() {
     page,
     pageSize,
     search,
-    due: view === "all" || view === "missed" ? undefined : view,
+    due: view === "all" || view === "missed" || view === "cancelled" ? undefined : view,
     missed: view === "missed",
+    cancelled: view === "cancelled",
     kind: kind === "all" ? undefined : kind,
     date,
     course: course === "all" ? undefined : course,
@@ -209,13 +275,16 @@ export default function FollowUpsPage() {
 
   // This page's rows, grouped; the section counts are for every page.
   const grouped = {
+    cancelled: rows,
     overdue: rows.filter((r) => r.bucket === "overdue"),
     today: rows.filter((r) => r.bucket === "today"),
     upcoming: rows.filter((r) => r.bucket === "upcoming"),
   };
   // Tomorrow is part of upcoming.
   const sections =
-    view === "tomorrow"
+    view === "cancelled"
+      ? [{ key: "cancelled" as const, label: "Cancelled", tone: "text-muted-foreground", count }]
+      : view === "tomorrow"
       ? [{ key: "upcoming" as const, label: "Tomorrow", tone: "text-brand", count: counts.tomorrow ?? 0 }]
       : view === "missed"
         ? BUCKETS.map((b) => ({ ...b, count: grouped[b.key].length }))
@@ -261,6 +330,7 @@ export default function FollowUpsPage() {
               <TabsTrigger value="missed" className="data-[state=active]:text-destructive">
                 Missed ({counts.missed ?? 0})
               </TabsTrigger>
+              <TabsTrigger value="cancelled">Cancelled</TabsTrigger>
             </TabsList>
           </Tabs>
           <FilterDate
@@ -351,7 +421,11 @@ export default function FollowUpsPage() {
         <div className="text-muted-foreground rounded-xl border border-dashed py-16 text-center">
           <CalendarClock className="mx-auto size-8 opacity-40" />
           <p className="mt-2 text-sm">
-            {view === "all" && !date && course === "all" && !origin ? "No follow-ups scheduled." : "No follow-ups found."}
+            {view === "cancelled"
+              ? "No cancelled follow-ups."
+              : view === "all" && !date && course === "all" && !origin
+                ? "No follow-ups scheduled."
+                : "No follow-ups found."}
           </p>
         </div>
       ) : (
@@ -378,6 +452,7 @@ export default function FollowUpsPage() {
                       active={panelOpen && panel?.followupId === row.followupId}
                       onOpen={() => openPanel(row)}
                       onComplete={() => completeRow(row)}
+                      onCancel={() => cancelRow(row)}
                     />
                   ))}
                 </div>
@@ -401,6 +476,7 @@ export default function FollowUpsPage() {
       <FollowUpPanel target={panel} open={panelOpen} onClose={closePanel} />
 
       <CompleteFollowUpDialog open={completing != null} onClose={() => setCompleting(null)} target={completing} />
+      <CancelFollowUpDialog target={cancelling} onClose={() => setCancelling(null)} />
 
       <ScheduleFollowUpDialog
         open={pickerOpen}

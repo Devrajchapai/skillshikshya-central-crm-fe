@@ -1,8 +1,11 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { apiErrorMessage } from "@/lib/api";
+import { completedToast } from "@/lib/certificates-toast";
 import { certificatesService } from "@/services/certificates.service";
 import type { CertificateListParams, CertificateSettingsForm, GiveCertificatesOptions } from "@/types/certificates";
+import type { CertificatesGiven } from "@/types/course-batches";
 
 export function useCertificates(params: CertificateListParams, enabled = true) {
   return useQuery({
@@ -96,23 +99,30 @@ export function useOpenCertificate() {
 /** Mark a shift complete, or reopen it. */
 export function useShiftCompletion() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   return useMutation({
     mutationFn: ({
       batchId,
       shiftId,
       action,
       reason,
+      send,
     }: {
       batchId: number;
       shiftId: number;
       action: "complete" | "reopen";
       reason: string;
+      /** Complete only: true Save and send, false Save only. */
+      send?: boolean;
     }) =>
       action === "complete"
-        ? certificatesService.completeShift(batchId, shiftId, reason)
+        ? certificatesService.completeShift(batchId, shiftId, reason, send)
         : certificatesService.reopenShift(batchId, shiftId, reason),
-    onSuccess: (_data, vars) => {
-      toast.success(vars.action === "complete" ? "Shift completed" : "Shift reopened");
+    onSuccess: (data, vars) => {
+      if (vars.action === "complete") {
+        const given = (data as { certificates?: CertificatesGiven }).certificates;
+        completedToast("Shift", given, () => navigate(`/batches/${vars.batchId}?tab=certificates`));
+      } else toast.success("Shift reopened");
       for (const key of ["course-batches", "certificates", "lead", "enrollments", "teams"]) {
         void qc.invalidateQueries({ queryKey: [key] });
       }

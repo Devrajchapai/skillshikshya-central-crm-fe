@@ -17,10 +17,14 @@ export function blockNonPhoneInput(e: FormEvent<HTMLInputElement>) {
   if (typed?.length === 1 && /[^0-9+\-() ]/.test(typed)) e.preventDefault();
 }
 
-/** `tel:` link for the device dialer — keep digits and a leading +. */
+/**
+ * `tel:` link for the device dialer — keep digits and a leading +. A 13-digit
+ * number that starts with 977 (Nepal's code without its +) gets the +, so it dials.
+ */
 export function telHref(phone: string | null | undefined): string {
   if (!phone) return "#";
-  return `tel:${phone.replace(/[^0-9+]/g, "")}`;
+  const n = phone.replace(/[^0-9+]/g, "");
+  return `tel:${/^977\d{10}$/.test(n) ? `+${n}` : n}`;
 }
 
 /** wa.me link — a bare 10-digit number (no +) gets Nepal's 977 country code. */

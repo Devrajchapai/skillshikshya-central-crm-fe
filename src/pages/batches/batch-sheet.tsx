@@ -169,21 +169,22 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
 
   return (
     <div className="space-y-5">
-      <div className={cn("grid gap-3", money ? "sm:grid-cols-3" : "sm:grid-cols-1")}>
-        <Tile label="Students" value={String(count)} />
-        {money && <Tile label="Total paid" value={`NPR ${npr(sheet.totals.paid)}`} />}
+      <div className="bg-card flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border px-4 py-2.5">
+        <Figure label="Students" value={String(count)} />
+        {money && <Figure label="Paid" value={`NPR ${npr(sheet.totals.paid)}`} />}
         {money && (
-          <Tile
-            label="Total remaining"
+          <Figure
+            label="Remaining"
             value={`NPR ${npr(sheet.totals.left)}`}
             tone={Number(sheet.totals.left ?? 0) > 0 ? "due" : undefined}
           />
         )}
-      </div>
-
-      {money && byStatus && count > 0 && (
-        <div className="space-y-2">
-          <div className="flex h-2.5 overflow-hidden rounded-full">
+        {money && byStatus && count > 0 && (
+          <div
+            className="flex h-2 min-w-32 flex-1 overflow-hidden rounded-full"
+            role="img"
+            aria-label={sheet.paid_statuses.map((s) => `${s.label}: ${byStatus[s.value] ?? 0}`).join(", ")}
+          >
             {sheet.paid_statuses.map((s) =>
               byStatus[s.value] ? (
                 <div
@@ -195,8 +196,8 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
               ) : null,
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -348,12 +349,13 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
   );
 }
 
-function Tile({ label, value, tone }: { label: string; value: string; tone?: "due" }) {
+/** One figure in the summary strip: "Paid NPR 30,000". */
+function Figure({ label, value, tone }: { label: string; value: string; tone?: "due" }) {
   return (
-    <div className="bg-card rounded-xl border px-5 py-4">
-      <p className="text-muted-foreground text-sm">{label}</p>
-      <p className={cn("mt-1 text-2xl font-semibold", tone === "due" && "text-amber-600")}>{value}</p>
-    </div>
+    <p className="flex items-baseline gap-1.5 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <span className={cn("font-semibold tabular-nums", tone === "due" && "text-amber-600")}>{value}</span>
+    </p>
   );
 }
 

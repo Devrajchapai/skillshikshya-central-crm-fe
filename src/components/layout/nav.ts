@@ -1,4 +1,5 @@
 import {
+  Armchair,
   Award,
   BookOpen,
   BookText,
@@ -61,6 +62,7 @@ export const navGroups: NavGroup[] = [
       { to: "/leads", label: "Leads", icon: UserRound, cap: "leads.view" },
       { to: "/ledger", label: "Ledger", icon: BookText, cap: "leads.view" },
       { to: "/follow-ups", label: "Follow-ups", icon: CalendarClock, cap: "followups.view" },
+      { to: "/physical-counselling", label: "Physical counselling", icon: Armchair, cap: "leads.view" },
       { to: "/online-counseling", label: "Online counseling", icon: Video, cap: "leads.view" },
       { to: "/calls", label: "Calls", icon: PhoneCall, cap: "calls.view" },
     ],

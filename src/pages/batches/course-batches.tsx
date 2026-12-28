@@ -13,6 +13,7 @@ import { batchShift } from "@/lib/time-slots";
 import { cn } from "@/lib/utils";
 import type { CourseBatch, CourseBatchStatus } from "@/types";
 import { RowMenu } from "./batch-bits";
+import { BatchCloseDialog } from "./batch-close-dialog";
 import { CourseBatchDialog } from "./course-batch-dialog";
 import { DeleteBatchDialog } from "./delete-batch-dialog";
 import { STATUS_BADGE, STATUS_LABEL } from "./status";
@@ -32,6 +33,7 @@ export default function CourseBatchesPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<CourseBatch | null>(null);
   const [deleting, setDeleting] = useState<CourseBatch | null>(null);
+  const [completing, setCompleting] = useState<CourseBatch | null>(null);
 
   const summaryQ = useCourseBatchSummary();
   const course = summaryQ.data?.find((c) => c.id === id);
@@ -108,6 +110,7 @@ export default function CourseBatchesPage() {
                     }
                   : undefined
               }
+              onComplete={canChange && b.status !== "closed" ? () => setCompleting(b) : undefined}
               onDelete={canDelete ? () => setDeleting(b) : undefined}
             />
           ))}
@@ -121,6 +124,14 @@ export default function CourseBatchesPage() {
         course={course ? { id: course.id, name: course.name } : null}
       />
       <DeleteBatchDialog batch={deleting} onClose={() => setDeleting(null)} />
+      {completing && (
+        <BatchCloseDialog
+          batch={completing}
+          open
+          onClose={() => setCompleting(null)}
+          title="Mark batch complete"
+        />
+      )}
     </div>
   );
 }
@@ -129,11 +140,13 @@ function BatchCard({
   batch: b,
   onOpen,
   onEdit,
+  onComplete,
   onDelete,
 }: {
   batch: CourseBatch;
   onOpen: () => void;
   onEdit?: () => void;
+  onComplete?: () => void;
   onDelete?: () => void;
 }) {
   const taken = b.seats_taken ?? 0;
@@ -159,7 +172,7 @@ function BatchCard({
         </div>
         <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
           <Badge variant={STATUS_BADGE[b.status] ?? "outline"}>{STATUS_LABEL[b.status] ?? b.status}</Badge>
-          <RowMenu onEdit={onEdit} onDelete={onDelete} />
+          <RowMenu onEdit={onEdit} onComplete={onComplete} onDelete={onDelete} />
         </div>
       </div>
 

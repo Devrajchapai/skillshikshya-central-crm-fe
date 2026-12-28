@@ -68,12 +68,14 @@ import {
 } from "@/lib/leads-format";
 import { CompleteFollowUpDialog } from "@/pages/follow-ups/complete-follow-up-dialog";
 import { FollowUpOwnerButton } from "@/pages/follow-ups/follow-up-owner-button";
+import { LeadFollowUps } from "@/pages/follow-ups/lead-follow-ups";
 import { telHref, whatsappHref } from "@/lib/phone";
 import { PARKED_LABEL } from "@/lib/lead-parked";
 import { cn } from "@/lib/utils";
 import type { Activity, LeadCustomData } from "@/types/leads";
 import { LeadTimeline } from "./components/lead-timeline";
 import { LeadTasks } from "@/components/tasks/lead-tasks";
+import { CounsellingSessionsPanel } from "@/pages/physical-counselling/sessions-panel";
 import { SheetRows } from "./components/sheet-rows";
 import { CallRecordingPlayer } from "./components/voice-notes";
 import { EditCallDialog } from "./components/edit-call-dialog";
@@ -641,6 +643,15 @@ export default function LeadDetailPage() {
 
                 {lead.apiId != null && <LeadTasks leadId={lead.apiId} leadName={lead.name} />}
 
+                {lead.apiId != null && (
+                  <CounsellingSessionsPanel
+                    leadId={lead.apiId}
+                    leadName={lead.name || lead.fullName}
+                    visited={lead.visitedOffice}
+                    converted={lead.isConverted}
+                  />
+                )}
+
                 <Section title="Notes">
                   <LeadNotes lead={lead} heading={false} />
                 </Section>
@@ -673,29 +684,8 @@ export default function LeadDetailPage() {
                   </Button>
                 )}
               </div>
-              {lead.followUps.length > 0 ? (
-                <ul className="divide-border divide-y">
-                  {lead.followUps.map((f) => (
-                    <li key={f.id} className="flex items-center justify-between gap-4 py-3">
-                      <div>
-                        <p className="text-sm font-medium">{f.purpose}</p>
-                        <p className="text-muted-foreground text-xs">
-                          {formatDue(f.dueAt)} · {f.assignedTo}
-                        </p>
-                      </div>
-                      <span
-                        className={cn(
-                          "rounded-full px-2.5 py-0.5 text-xs font-medium",
-                          f.status === "overdue"
-                            ? "bg-destructive/10 text-destructive"
-                            : "bg-brand-fixed-dim/20 text-brand-container",
-                        )}
-                      >
-                        {f.status}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+              {lead.apiId != null ? (
+                <LeadFollowUps leadApiId={lead.apiId} leadName={lead.fullName} />
               ) : (
                 <p className="text-muted-foreground py-8 text-center text-sm">No follow-ups scheduled.</p>
               )}

@@ -78,11 +78,14 @@ export function ScheduleFollowUpDialog({
   const { user } = useAuth();
   const needsLead = allowLeadPick && leadApiId == null;
   const [pickedLeadId, setPickedLeadId] = useState("");
+  // "Name · phone" of the picked lead: the search list may no longer hold it.
+  const [pickedLeadLabel, setPickedLeadLabel] = useState("");
   const [leadSearch, setLeadSearch] = useState("");
   const effectiveLeadId = leadApiId ?? (pickedLeadId ? Number(pickedLeadId) : undefined);
   const leadOptionsQ = useLeadOptions(open && needsLead ? leadSearch : "");
   const effectiveLeadName =
-    leadName ?? leadOptionsQ.options.find((o) => o.value === pickedLeadId)?.label.split(" · ")[0];
+    leadName ??
+    (leadOptionsQ.options.find((o) => o.value === pickedLeadId)?.label ?? pickedLeadLabel).split(" · ")[0];
   const addFollowup = useAddFollowup(effectiveLeadId);
   const counselorsQ = useCounselors("", open);
   const [fu, setFu] = useState<FollowUpForm>(EMPTY_FU);
@@ -90,6 +93,7 @@ export function ScheduleFollowUpDialog({
   useEffect(() => {
     if (!open) return;
     setPickedLeadId("");
+    setPickedLeadLabel("");
     setLeadSearch("");
     setFu(EMPTY_FU);
   }, [open]);
@@ -147,7 +151,11 @@ export function ScheduleFollowUpDialog({
               <Label required>Lead</Label>
               <Combobox
                 value={pickedLeadId}
-                onChange={setPickedLeadId}
+                onChange={(v) => {
+                  setPickedLeadId(v);
+                  setPickedLeadLabel(leadOptionsQ.options.find((o) => o.value === v)?.label ?? "");
+                }}
+                selectedLabel={pickedLeadLabel || undefined}
                 onSearchChange={setLeadSearch}
                 options={leadOptionsQ.options}
                 loading={leadOptionsQ.isLoading && !!leadSearch}

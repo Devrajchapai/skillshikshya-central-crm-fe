@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,10 +18,20 @@ import { useLeadStatuses } from "@/hooks/use-lead-config";
 import { counselorNeededIn } from "@/lib/counselor-needed";
 import { parseCallTime } from "@/lib/call-time";
 import { followUpIso, formatDateToNepalIso, morningOf } from "@/lib/leads-format";
+import {
+  EMPTY_NEXT_BATCH,
+  type NextBatchDraft,
+  type NextBatchErrors,
+  nextBatchBody,
+  nextBatchErrorsOf,
+  nextBatchProblems,
+  nextBatchToast,
+} from "@/lib/next-batch";
 import { ActionChips } from "@/pages/leads/components/action-chips";
 import { AssignYourselfDialog } from "@/pages/leads/components/assign-yourself";
 import { DurationField, SuggestionChips } from "@/pages/leads/components/call-form-fields";
 import { EnrollDialog } from "@/pages/leads/components/enroll-dialog";
+import { NextBatchFields } from "@/pages/leads/components/next-batch-fields";
 import type { ApiFollowup, ApiLeadAction } from "@/types/leads-api";
 import { type When, WhenPicker } from "./when-picker";
 
@@ -39,6 +49,8 @@ export interface CompleteTarget {
   isConverted?: boolean;
   statusId?: number | null;
   courseId?: number | null;
+  /** The lead's course name, for the Interested in next batch toast. */
+  courseName?: string | null;
 }
 
 /**
@@ -113,16 +125,32 @@ function CompleteForm({
   // Talk time logs a call: only the lead's counselor does. Set when the server asks.
   const [askCounselor, setAskCounselor] = useState<{ counselor: string | null } | null>(null);
 
+  // Interested in next batch: which batch; the backend sets the call a week before it starts.
+  const [nextBatch, setNextBatch] = useState<NextBatchDraft>(EMPTY_NEXT_BATCH);
+  const [batchErrors, setBatchErrors] = useState<NextBatchErrors>({});
+  const changeNextBatch = useCallback((d: NextBatchDraft) => {
+    setNextBatch(d);
+    setBatchErrors({});
+  }, []);
+  const wantsBatch = action?.kind === "next_batch";
+
   const statuses = (statusesQ.data?.results ?? []).filter((s) => s.is_active || String(s.id) === statusId);
   const status = statusId && Number(statusId) !== target.statusId ? Number(statusId) : null;
   const talkSeconds = parseCallTime(talkMinutes);
-  // A lead marked not interested gets no follow-up.
-  const canFollowUp = can("followups.add") && action?.kind !== "not_interested";
+  // A lead marked not interested gets no follow-up; next batch gets its own.
+  const canFollowUp = can("followups.add") && action?.kind !== "not_interested" && !wantsBatch;
   const next = canFollowUp && when?.date ? "follow_up" : "done";
   const convert = action?.kind === "enrolled" && (can("enrollment.create") || can("enrollment.manage"));
 
   function save() {
     if (talkSeconds == null) return;
+    if (wantsBatch) {
+      const problems = nextBatchProblems(nextBatch);
+      if (Object.keys(problems).length) {
+        setBatchErrors(problems);
+        return;
+      }
+    }
     const at = next === "follow_up" && when ? followUpIso(when.date, when.time) : undefined;
     complete.mutate(
       {
@@ -134,6 +162,7 @@ function CompleteForm({
           status,
           ...(action && { action: action.id }),
           ...(talkSeconds && { talk_seconds: talkSeconds }),
+          ...(wantsBatch && { next_batch: nextBatchBody(nextBatch) }),
           ...(at &&
             when && {
               scheduled_at: at,
@@ -141,12 +170,14 @@ function CompleteForm({
               purpose: purpose.trim() || null,
             }),
         },
+        done: wantsBatch ? nextBatchToast(nextBatch, target.courseName) : undefined,
       },
       {
         onSuccess: (data) => onSaved(data.next_followup, convert),
         onError: (e) => {
           const needed = counselorNeededIn(e);
           if (needed) setAskCounselor(needed);
+          setBatchErrors(nextBatchErrorsOf(e));
         },
       },
     );
@@ -206,6 +237,14 @@ function CompleteForm({
         <div className="grid gap-2">
           <Label>Action</Label>
           <ActionChips value={action?.id ?? null} onChange={setAction} converted={target.isConverted} />
+          {wantsBatch && (
+            <NextBatchFields
+              courseId={target.courseId}
+              value={nextBatch}
+              onChange={changeNextBatch}
+              errors={batchErrors}
+            />
+          )}
         </div>
 
         {canFollowUp && (

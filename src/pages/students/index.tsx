@@ -1,14 +1,8 @@
-import { Download, Eye, GraduationCap, MoreHorizontal, Pencil, Plus, Search, Trash2, Wallet } from "lucide-react";
+import { Download, Eye, GraduationCap, MessageCircle, Pencil, Phone, Plus, Search, Trash2, Wallet } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { RowActions } from "@/components/row-actions";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -25,6 +19,7 @@ import { useRole } from "@/context/role";
 import { useStudents } from "@/hooks/use-students";
 import { apiErrorMessage } from "@/lib/api";
 import { formatDate, formatPhone, initialsOf } from "@/lib/leads-format";
+import { telHref, whatsappHref } from "@/lib/phone";
 import { studentsService } from "@/services/students.service";
 import type { ApiStudent, ApiStudentStatus } from "@/types/leads-api";
 import { PaymentDialog } from "../leads/components/enrollment-dialogs";
@@ -162,7 +157,7 @@ export default function StudentsPage() {
               <TableHead>Phone</TableHead>
               <TableHead>Enrolled</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="w-20 pr-4 text-right">Actions</TableHead>
+              <TableHead className="pr-4 text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -205,37 +200,48 @@ export default function StudentsPage() {
                     {s.status}
                   </span>
                 </TableCell>
-                <TableCell className="pr-4 text-right" onClick={(e) => e.stopPropagation()}>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button size="icon" variant="ghost" className="size-8" aria-label={`Actions for ${s.full_name}`}>
-                        <MoreHorizontal />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-48">
-                      <DropdownMenuItem onSelect={() => setDetailId(s.id)}>
-                        <Eye className="size-4" /> View
-                      </DropdownMenuItem>
-                      {canEdit && (
-                        <DropdownMenuItem onSelect={() => setEditId(s.id)}>
-                          <Pencil className="size-4" /> Edit
-                        </DropdownMenuItem>
-                      )}
-                      {canPay && s.lead != null && (
-                        <DropdownMenuItem onSelect={() => setPaying({ lead: s.lead!, name: s.full_name })}>
-                          <Wallet className="size-4" /> Record payment
-                        </DropdownMenuItem>
-                      )}
-                      {canDelete && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(s)}>
-                            <Trash2 className="size-4" /> Delete
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                <TableCell className="pr-4" onClick={(e) => e.stopPropagation()}>
+                  <RowActions
+                    menuLabel={`Actions for ${s.full_name}`}
+                    actions={[
+                      !!s.phone && {
+                        key: "call",
+                        label: "Call",
+                        icon: <Phone />,
+                        href: telHref(s.phone),
+                        inline: "always",
+                        iconOnly: true,
+                      },
+                      !!s.phone && {
+                        key: "whatsapp",
+                        label: "WhatsApp",
+                        icon: <MessageCircle />,
+                        href: whatsappHref(s.phone),
+                        external: true,
+                        inline: "medium",
+                        iconOnly: true,
+                      },
+                      canPay &&
+                        s.lead != null && {
+                          key: "pay",
+                          label: "Record payment",
+                          icon: <Wallet />,
+                          onSelect: () => setPaying({ lead: s.lead!, name: s.full_name }),
+                          inline: "medium",
+                        },
+                      { key: "view", label: "View", icon: <Eye />, onSelect: () => setDetailId(s.id), inline: "menu", separator: true },
+                      canEdit && { key: "edit", label: "Edit", icon: <Pencil />, onSelect: () => setEditId(s.id), inline: "menu" },
+                      canDelete && {
+                        key: "delete",
+                        label: "Delete",
+                        icon: <Trash2 />,
+                        onSelect: () => setDeleting(s),
+                        inline: "menu",
+                        destructive: true,
+                        separator: true,
+                      },
+                    ]}
+                  />
                 </TableCell>
               </TableRow>
             ))}

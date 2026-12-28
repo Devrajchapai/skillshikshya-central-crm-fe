@@ -56,6 +56,9 @@ export function Combobox({
 }: ComboboxProps) {
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState("");
+  // The option last picked here: a server search can drop it from `options`
+  // once the search resets, and the trigger must still show its label.
+  const [picked, setPicked] = React.useState<ComboboxOption | null>(null);
   const debounced = useDebouncedValue(search, debounce);
   const serverSearch = !!onSearchChange;
 
@@ -69,7 +72,8 @@ export function Combobox({
   }, [open]);
 
   const selected = options.find((o) => o.value === value);
-  const triggerLabel = selected?.label ?? (value ? selectedLabel : undefined);
+  const triggerLabel =
+    selected?.label ?? (picked && picked.value === value ? picked.label : undefined) ?? (value ? selectedLabel : undefined);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -118,6 +122,7 @@ export function Combobox({
                   key={o.value}
                   value={o.label}
                   onSelect={() => {
+                    setPicked(o);
                     onChange(o.value);
                     setOpen(false);
                   }}

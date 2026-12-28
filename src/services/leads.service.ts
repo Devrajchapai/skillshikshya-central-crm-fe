@@ -51,11 +51,16 @@ import type { JoinType } from "@/types";
 import type { ApiInvoice } from "@/types/invoices";
 
 /** Query params accepted by GET /api/leads/ (see be-mds/lead_app_lead_api_guide.md). */
+/**
+ * GET /api/leads/ params. The list filters (source, status, priority,
+ * primary_course, assigned_counselor, origin, join_type, enrollment_status, …)
+ * take one value or a comma list ("12,34,blank"); `blank` = nothing in that field.
+ */
 export interface LeadListParams {
   page?: number;
   page_size?: number;
   search?: string;
-  source?: number;
+  source?: number | string;
   source__in?: string;
   campaign?: number;
   campaign__in?: string;
@@ -63,11 +68,11 @@ export interface LeadListParams {
   province__in?: string;
   city?: number;
   city__in?: string;
-  priority?: number;
-  status?: number;
+  priority?: number | string;
+  status?: number | string;
   status__in?: string;
-  assigned_counselor?: number;
-  primary_course?: number;
+  assigned_counselor?: number | string;
+  primary_course?: number | string;
   /** B2B: the organization's sector. */
   sector?: number;
   sector__isnull?: boolean;
@@ -106,12 +111,18 @@ export interface LeadListParams {
   to_date?: string;
   /** Leads with an enrollment in this status, e.g. "pending". */
   enrollment_status?: string;
-  origin?: ApiLeadOrigin;
-  /** Joins as: normal, jrp or otj. */
-  join_type?: JoinType;
+  /** One origin or a comma list. */
+  origin?: ApiLeadOrigin | string;
+  /** Joins as: normal, jrp or otj (or a comma list). */
+  join_type?: JoinType | string;
   /** OTJ leads of one partner, or of one OTJ batch. */
   otj_partner?: number;
   otj_batch?: number;
+  /** Leads waiting for this course batch (Interested in next batch). */
+  interested_batch?: number;
+  /** Their batch starts on or after / before, `YYYY-MM-DD`. */
+  interested_start_from?: string;
+  interested_start_to?: string;
   ordering?: string;
 }
 
@@ -496,6 +507,11 @@ export const leadsService = {
     const { data } = await api.post<ApiLeadCall>(`/leads/${leadId}/calls/`, payload);
     return data;
   },
+  /** A call nobody picked up, with a follow-up for tomorrow. The lead's status stays. */
+  async callNotReceived(leadId: number, body: { call_timestamp?: string; phone_number?: string } = {}) {
+    const { data } = await api.post<ApiLeadCall>(`/leads/${leadId}/calls/not-received/`, body);
+    return data;
+  },
   /** PATCH a call — backend silently ignores duration_seconds/caller changes. */
   async updateCall(leadId: number, callId: number, payload: Partial<ApiLeadCall>) {
     const { data } = await api.patch<ApiLeadCall>(`/leads/${leadId}/calls/${callId}/`, payload);
@@ -544,6 +560,11 @@ export const leadsService = {
   /** Complete a follow-up and say what comes next, in one step. */
   async completeFollowup(leadId: number, id: number, body: ApiCompleteFollowupBody) {
     const { data } = await api.post<ApiCompleteFollowupResult>(`/leads/${leadId}/followups/${id}/complete/`, body);
+    return data;
+  },
+  /** Cancel a pending or missed follow-up; the reason is required. */
+  async cancelFollowup(leadId: number, id: number, reason: string) {
+    const { data } = await api.post<ApiFollowup>(`/leads/${leadId}/followups/${id}/cancel/`, { reason });
     return data;
   },
   /** Make the follow-up the signed-in user's, so they can complete or move it. */

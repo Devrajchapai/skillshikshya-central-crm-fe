@@ -57,6 +57,7 @@ import { PARKED_LABEL } from "@/lib/lead-parked";
 import { cn } from "@/lib/utils";
 import { CompleteFollowUpDialog } from "@/pages/follow-ups/complete-follow-up-dialog";
 import { FollowUpOwnerButton } from "@/pages/follow-ups/follow-up-owner-button";
+import { PhysicalCounsellingDialog } from "@/pages/physical-counselling/counselling-dialog";
 import { Segmented } from "@/components/segmented";
 import { JOIN_LABEL, JOIN_TYPES } from "@/lib/join-type";
 import type { JoinType } from "@/types";
@@ -68,6 +69,8 @@ import { AssignYourselfDialog } from "./assign-yourself";
 import { useCounselorCheck } from "./use-counselor-check";
 import { useCallNotReceived } from "./use-call-not-received";
 import { useMarkAction } from "./use-mark-action";
+import { NextBatchMark } from "./next-batch-fields";
+import type { ApiLeadAction } from "@/types/leads-api";
 import { SheetRows } from "./sheet-rows";
 import { SendSyllabusButton } from "./send-syllabus-button";
 
@@ -99,9 +102,24 @@ function Heading({ children }: { children: React.ReactNode }) {
   return <h3 className="font-headline mb-2 text-sm font-semibold">{children}</h3>;
 }
 
-/** Turn Visited office on or off right here: on makes the lead a Walk-in. */
-function VisitedOfficeSwitch({ leadId, visited }: { leadId: number; visited: boolean }) {
+/**
+ * Turn Visited office on or off right here: on makes the lead a Walk-in.
+ * On asks for the physical counselling remarks first (saving them turns it on);
+ * off stays a plain edit.
+ */
+function VisitedOfficeSwitch({
+  leadId,
+  visited,
+  leadName,
+  converted,
+}: {
+  leadId: number;
+  visited: boolean;
+  leadName?: string;
+  converted?: boolean;
+}) {
   const update = useUpdateLead();
+  const [counselling, setCounselling] = useState(false);
   return (
     <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
       <Label htmlFor="panel-visited-office" className="inline-flex items-center gap-2">
@@ -111,7 +129,16 @@ function VisitedOfficeSwitch({ leadId, visited }: { leadId: number; visited: boo
         id="panel-visited-office"
         checked={visited}
         disabled={update.isPending}
-        onCheckedChange={(on) => update.mutate({ id: leadId, payload: { visited_office: on } })}
+        onCheckedChange={(on) =>
+          on ? setCounselling(true) : update.mutate({ id: leadId, payload: { visited_office: false } })
+        }
+      />
+      <PhysicalCounsellingDialog
+        open={counselling}
+        onClose={() => setCounselling(false)}
+        leadId={leadId}
+        leadName={leadName}
+        converted={converted}
       />
     </div>
   );
@@ -170,13 +197,15 @@ export function LeadSidePanel({
   // Others see this lead is open here while the panel is.
   useShowLead(open ? leadId : null);
   const [completing, setCompleting] = useState(false);
-  const notReceived = useCallNotReceived(lead ?? null, open);
+  const notReceived = useCallNotReceived(lead ?? null);
   // Only the counselor logs a call: anyone else assigns themselves first.
   const counselor = useCounselorCheck(lead);
   // The one-tap step waiting for "assign yourself" first.
   const [askAssign, setAskAssign] = useState<(() => void) | null>(null);
   const asCounselor = (run: () => void) => (counselor.needed ? setAskAssign(() => run) : run());
   const marker = useMarkAction(lead ?? null, { canMove: can("leads.edit"), enabled: open });
+  // The Interested in next batch chip, asking which batch.
+  const [batchFor, setBatchFor] = useState<ApiLeadAction | null>(null);
   const bringBack = useBringBack();
 
   const nextFollowUp = lead?.followUps
@@ -362,7 +391,12 @@ export function LeadSidePanel({
                             key={a.id}
                             active={lead.actionId === a.id}
                             disabled={marker.pending}
-                            onClick={() => lead.actionId !== a.id && asCounselor(() => void marker.mark(a))}
+                            onClick={() =>
+                              // Next batch asks which batch first (again to change it).
+                              a.kind === "next_batch"
+                                ? asCounselor(() => setBatchFor(a))
+                                : lead.actionId !== a.id && asCounselor(() => void marker.mark(a))
+                            }
                           >
                             {a.kind === "not_interested" ? (
                               <ThumbsDown />
@@ -385,6 +419,17 @@ export function LeadSidePanel({
                         </Chip>
                       )}
                     </div>
+                    {batchFor && (
+                      <NextBatchMark
+                        key={batchFor.id}
+                        action={batchFor}
+                        courseId={lead.primaryCourseId != null ? Number(lead.primaryCourseId) : null}
+                        courseName={course}
+                        pending={marker.pending}
+                        mark={marker.mark}
+                        onDone={() => setBatchFor(null)}
+                      />
+                    )}
                   </>
                 )}
                 {lead.isConverted
@@ -401,7 +446,12 @@ export function LeadSidePanel({
               </div>
 
               {can("leads.edit") && lead.apiId != null && (
-                <VisitedOfficeSwitch leadId={lead.apiId} visited={!!lead.visitedOffice} />
+                <VisitedOfficeSwitch
+                  leadId={lead.apiId}
+                  visited={!!lead.visitedOffice}
+                  leadName={lead.name || lead.fullName}
+                  converted={lead.isConverted}
+                />
               )}
 
               {lead.isConverted && lead.apiId != null && can("payment.view") && <MoneyStrip leadId={lead.apiId} />}

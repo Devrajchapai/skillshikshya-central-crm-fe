@@ -39,6 +39,9 @@ export const TIME_CHIPS = [
   { label: "6 PM", time: "18:00" },
 ];
 
+/** The Next action chip that also picks the lead's new main course (Log call). */
+export const SWITCH_COURSE = "Switch course";
+
 /** Common next steps after a call; a tap fills the field. */
 export const NEXT_ACTIONS = [
   "Call back",
@@ -46,6 +49,7 @@ export const NEXT_ACTIONS = [
   "Send course details",
   "Invite to the office",
   "Book a demo class",
+  SWITCH_COURSE,
 ];
 
 /** Common reasons for a follow-up; a tap fills the field. */

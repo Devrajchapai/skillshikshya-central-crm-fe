@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ReasonDialog } from "@/components/reason-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useBatchCloseCheck, useCloseBatch } from "@/hooks/use-batches";
 import { formatNPR } from "@/lib/leads-format";
 import type { BatchCloseCheck, CourseBatch } from "@/types";
+import { CompleteDialog } from "./complete-dialog";
 
 function Section({
   title,
@@ -137,7 +137,10 @@ function Checklist({ check }: { check: BatchCloseCheck }) {
   );
 }
 
-/** Close a batch: the checklist and a reason. Open items need Close anyway. */
+/**
+ * Close a batch: the checklist and a reason. Open items need Close anyway.
+ * Save only gives the certificates; Save and send emails them too.
+ */
 export function BatchCloseDialog({
   batch,
   open,
@@ -160,18 +163,16 @@ export function BatchCloseDialog({
   }, [open]);
 
   return (
-    <ReasonDialog
+    <CompleteDialog
       open={open}
       onClose={onClose}
       title={title}
       description={batch.name}
-      confirmLabel={title}
-      destructive
       pending={close.isPending}
       confirmDisabled={!check.data || check.isFetching || (!ready && !closeAnyway)}
-      onConfirm={(reason) =>
+      onConfirm={(reason, send) =>
         close.mutate(
-          { id: batch.id, reason, closeAnyway: !ready && closeAnyway },
+          { id: batch.id, reason, closeAnyway: !ready && closeAnyway, send },
           { onSuccess: onClose, onError: () => void check.refetch() },
         )
       }
@@ -195,6 +196,6 @@ export function BatchCloseDialog({
       ) : (
         <Skeleton className="h-48 w-full rounded-lg" />
       )}
-    </ReasonDialog>
+    </CompleteDialog>
   );
 }

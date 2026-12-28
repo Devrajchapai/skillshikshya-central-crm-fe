@@ -1,10 +1,12 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 import type { RecordedAudio } from "@/components/voice-recorder";
 import { useAuth } from "@/context/auth";
 import { useAddCall, useUploadCallRecording } from "@/hooks/use-leads";
 import { fileSeconds } from "@/lib/audio-waveform";
 import { parseCallTime } from "@/lib/call-time";
 import { followUpIso } from "@/lib/leads-format";
-import type { ApiCallDirection } from "@/types/leads-api";
+import type { ApiCallDirection, ApiNextBatchBody } from "@/types/leads-api";
 
 /** A call's recording: made here with the microphone, or a file from the phone or computer. */
 export type CallRecording = { voice: RecordedAudio } | { file: File } | null;
@@ -35,6 +37,12 @@ export interface CallDraft {
   nextDate: string;
   nextTime: string;
   nextAction: string;
+  /** With the Interested in next batch action: the batch they wait for. */
+  nextBatch?: ApiNextBatchBody;
+  /** The lead's main course becomes this one (Switch course). */
+  switchCourse?: number | null;
+  /** The toast once saved, in place of "Call logged". */
+  savedMessage?: string;
 }
 
 export const EMPTY_CALL: CallDraft = {
@@ -56,13 +64,17 @@ export const EMPTY_CALL: CallDraft = {
  */
 export function useLogCall(lead: { apiId?: number; primaryPhone?: string | null } | null) {
   const { user } = useAuth();
-  const addCall = useAddCall(lead?.apiId);
+  const qc = useQueryClient();
+  const message = useRef<string | undefined>(undefined);
+  const addCall = useAddCall(lead?.apiId, () => message.current ?? "Call logged");
   const uploadRecording = useUploadCallRecording(lead?.apiId);
 
-  async function log(call: CallDraft): Promise<boolean> {
+  /** `onError` gets the error too (the hook toasts it), e.g. to show a field's message. */
+  async function log(call: CallDraft, onError?: (error: unknown) => void): Promise<boolean> {
     if (lead?.apiId == null) return false;
     const seconds = parseCallTime(call.duration);
     if (seconds == null) return false;
+    message.current = call.savedMessage;
     let saved;
     try {
       saved = await addCall.mutateAsync({
@@ -76,10 +88,15 @@ export function useLogCall(lead: { apiId?: number; primaryPhone?: string | null 
         next_followup_at: call.nextDate ? followUpIso(call.nextDate, call.nextTime) : null,
         next_action: call.nextAction.trim() || null,
         phone_number: lead.primaryPhone ?? null,
+        ...(call.nextBatch && { next_batch: call.nextBatch }),
+        ...(call.switchCourse != null && { switch_course: call.switchCourse }),
       });
-    } catch {
+    } catch (e) {
+      onError?.(e);
       return false; // the hook shows the error
     }
+    // A switched course: the header, the enquiries (the old one stays, not main) and the history.
+    if (call.switchCourse != null) void qc.invalidateQueries({ queryKey: ["enquiries"] });
     if (call.recording) {
       const { file, seconds: recordingSeconds } = await recordingUpload(call.recording);
       await uploadRecording
