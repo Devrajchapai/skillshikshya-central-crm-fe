@@ -12,6 +12,7 @@ import type {
   ApiFollowup,
   ApiFollowupDue,
   ApiFollowupNext,
+  ApiFollowupRemarks,
   ApiFollowupSummary,
   ApiLeadOrigin,
 } from "@/types/leads-api";
@@ -48,6 +49,8 @@ export interface FollowUpRow {
   missedSince?: string | null;
   /** A cancelled one: "Cancelled by Mina on 4 Jan 2027: Duplicate". */
   cancelled?: { reason?: string | null; byName?: string | null; at?: string | null };
+  /** The remarks to show in the row, and who wrote them and when ("lead": the lead's own notes). */
+  remarks?: { text: string; source: ApiFollowupRemarks["remarks_source"]; by?: string | null; at?: string | null };
 }
 
 function bucketOf(dueAt: string): FollowUpBucket {
@@ -154,6 +157,9 @@ export function useFollowUps({
       f.status === "cancelled"
         ? { reason: f.cancel_reason, byName: f.cancelled_by_name, at: f.cancelled_at }
         : undefined,
+    remarks: f.remarks?.trim()
+      ? { text: f.remarks.trim(), source: f.remarks_source ?? null, by: f.remarks_by, at: f.remarks_at }
+      : undefined,
   }));
   const count = query.data?.count ?? 0;
   const counts: ApiFollowupSummary = summary.data ?? { overdue: 0, today: 0, upcoming: 0, total: 0 };

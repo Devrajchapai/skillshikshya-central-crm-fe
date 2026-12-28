@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { RowActions } from "@/components/row-actions";
+import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
+import { BulkEmailButton } from "@/components/bulk-email-button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -17,6 +19,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useAuth } from "@/context/auth";
 import { useRole } from "@/context/role";
 import { useStudents } from "@/hooks/use-students";
+import { useTicks } from "@/hooks/use-ticks";
+import { fetchUpTo } from "@/lib/fetch-up-to";
 import { apiErrorMessage } from "@/lib/api";
 import { formatDate, formatPhone, initialsOf } from "@/lib/leads-format";
 import { telHref, whatsappHref } from "@/lib/phone";
@@ -49,6 +53,7 @@ export default function StudentsPage() {
   const canEdit = hasPerm("student.change_student");
   const canPay = useRole().can("payment.record");
   const canDelete = hasPerm("student.delete_student");
+  const canEmail = useRole().can("email.send");
   const [deleting, setDeleting] = useState<ApiStudent | null>(null);
   const [paying, setPaying] = useState<{ lead: number; name: string } | null>(null);
   const [editId, setEditId] = useState<number | null>(null);
@@ -77,7 +82,34 @@ export default function StudentsPage() {
   );
 
   const { data, isLoading } = useStudents(params);
-  const rows = data?.results ?? [];
+  const rows = useMemo(() => data?.results ?? [], [data]);
+  const count = data?.count ?? 0;
+
+  // Ticks clear when the filter or page changes; "Select all" takes what the filter shows, up to 200.
+  const ticks = useTicks<number>(params);
+  const [fetched, setFetched] = useState<ApiStudent[]>([]);
+  const [selectingAll, setSelectingAll] = useState(false);
+  const people = useMemo(() => {
+    const byId = new Map([...fetched, ...rows].map((r) => [r.id, r]));
+    return ticks.ids.flatMap((id) => {
+      const st = byId.get(id);
+      return st?.lead != null ? [{ id: st.lead, name: st.full_name, email: st.email }] : [];
+    });
+  }, [fetched, rows, ticks.ids]);
+  const cols = canEmail ? 7 : 6;
+
+  async function selectAll() {
+    setSelectingAll(true);
+    try {
+      const all = await fetchUpTo((p, size) => studentsService.list({ ...params, page: p, page_size: size }));
+      setFetched(all);
+      ticks.setMany(all.map((r) => r.id), true);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not tick every student"));
+    } finally {
+      setSelectingAll(false);
+    }
+  }
 
   async function handleExport() {
     setExporting(true);
@@ -152,6 +184,11 @@ export default function StudentsPage() {
         <Table>
           <TableHeader>
             <TableRow>
+              {canEmail && (
+                <TableHead className="w-10 pl-4">
+                  <TickAllBox ticks={ticks} ids={rows.map((r) => r.id)} label="Tick all students on this page" />
+                </TableHead>
+              )}
               <TableHead>Student</TableHead>
               <TableHead>Student ID</TableHead>
               <TableHead>Phone</TableHead>
@@ -164,21 +201,31 @@ export default function StudentsPage() {
             {isLoading &&
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={6}>
+                  <TableCell colSpan={cols}>
                     <Skeleton className="h-6 w-full" />
                   </TableCell>
                 </TableRow>
               ))}
             {!isLoading && rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="py-12 text-center">
+                <TableCell colSpan={cols} className="py-12 text-center">
                   <GraduationCap className="text-muted-foreground mx-auto size-6" />
                   <p className="mt-2 text-sm font-semibold">No students yet</p>
                 </TableCell>
               </TableRow>
             )}
             {rows.map((s) => (
-              <TableRow key={s.id} className="cursor-pointer" onClick={() => setDetailId(s.id)}>
+              <TableRow
+                key={s.id}
+                className="cursor-pointer"
+                data-state={ticks.has(s.id) ? "selected" : undefined}
+                onClick={() => setDetailId(s.id)}
+              >
+                {canEmail && (
+                  <TableCell className="pl-4" onClick={(e) => e.stopPropagation()}>
+                    <TickBox ticks={ticks} id={s.id} label={`Tick ${s.full_name}`} />
+                  </TableCell>
+                )}
                 <TableCell>
                   <div className="flex items-center gap-3">
                     <span className="bg-brand-fixed-dim/30 text-brand-container flex size-9 items-center justify-center rounded-full text-xs font-bold">
@@ -259,6 +306,17 @@ export default function StudentsPage() {
           }}
         />
       </div>
+
+      <BulkBar
+        ticks={ticks}
+        selectAll={
+          count > rows.length
+            ? { label: `Select all ${Math.min(count, ticks.limit)} matching`, onSelect: () => void selectAll(), loading: selectingAll }
+            : undefined
+        }
+      >
+        <BulkEmailButton target="students" ids={ticks.ids} people={people} onSent={ticks.clear} />
+      </BulkBar>
 
       <StudentFormDialog open={formOpen} onClose={() => setFormOpen(false)} />
       <EditStudentDialog studentId={editId} onClose={() => setEditId(null)} />

@@ -6,6 +6,7 @@ import type {
   AutoEmailTest,
   AutoEmailWords,
   BulkEmailCheck,
+  BulkEmailTargets,
   BulkEmailResult,
   EmailPreview,
   EmailTemplate,
@@ -58,12 +59,12 @@ export const emailService = {
     return data;
   },
 
-  async checkBulk(body: EmailText & { leads: number[] }) {
+  async checkBulk(body: EmailText & BulkEmailTargets) {
     const { data } = await api.post<BulkEmailCheck>("/leads/bulk-email/", { ...body, dry_run: true });
     return data;
   },
 
-  async sendBulk(body: EmailText & { leads: number[] }) {
+  async sendBulk(body: EmailText & BulkEmailTargets) {
     const { data } = await api.post<BulkEmailResult>("/leads/bulk-email/", body);
     return data;
   },

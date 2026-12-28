@@ -1,14 +1,31 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
+import { BulkEmailButton } from "@/components/bulk-email-button";
+import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
 import { CertificateActions } from "@/components/certificate-actions";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useRole } from "@/context/role";
 import { useCertificates } from "@/hooks/use-certificates";
+import { useTicks } from "@/hooks/use-ticks";
 import { formatDate } from "@/lib/leads-format";
 
-/** Certificates given in the batch, newest first. */
+/** Certificates given in the batch, newest first. Ticked rows can be emailed together. */
 export function BatchCertificatesPanel({ batchId, canSend }: { batchId: number; canSend: boolean }) {
   const { data, isLoading } = useCertificates({ course_batch: batchId });
-  const rows = data?.results ?? [];
+  const rows = useMemo(() => data?.results ?? [], [data]);
+  const canEmail = useRole().can("email.send");
+  // Ticked by certificate; the email goes to each one's enrollment.
+  const ticks = useTicks<number>(batchId);
+  const picked = useMemo(() => {
+    const byId = new Map(rows.map((c) => [c.id, c]));
+    return ticks.ids.flatMap((id) => {
+      const c = byId.get(id);
+      return c ? [c] : [];
+    });
+  }, [rows, ticks.ids]);
+  const enrollments = useMemo(() => [...new Set(picked.map((c) => c.enrollment))], [picked]);
+  const people = useMemo(() => picked.map((c) => ({ id: c.lead, name: c.student_name })), [picked]);
 
   if (isLoading) {
     return (
@@ -21,24 +38,40 @@ export function BatchCertificatesPanel({ batchId, canSend }: { batchId: number; 
   if (rows.length === 0) return <p className="text-muted-foreground py-3 text-sm">No certificates.</p>;
 
   return (
-    <ul className="divide-border divide-y">
-      {rows.map((c) => (
-        <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="min-w-0">
-            <Link to={`/enrollments/${c.enrollment}`} className="font-medium hover:underline">
-              {c.student_name}
-            </Link>
-            <p className="text-muted-foreground text-xs">
-              <span className="font-mono">{c.number}</span>
-              {c.shift_name ? ` · ${c.shift_name}` : ""} · {formatDate(c.completed_on)}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {c.cancelled_at && <Badge variant="outline">Cancelled</Badge>}
-            <CertificateActions certificate={c} canSend={canSend} />
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div>
+      {canEmail && (
+        <label className="text-muted-foreground flex w-fit cursor-pointer items-center gap-2 pb-1 text-xs">
+          <TickAllBox ticks={ticks} ids={rows.map((c) => c.id)} label="Tick every certificate" />
+          Tick all
+        </label>
+      )}
+      <ul className="divide-border divide-y">
+        {rows.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="flex min-w-0 items-center gap-3">
+              {canEmail && <TickBox ticks={ticks} id={c.id} label={`Tick ${c.student_name}`} />}
+              <div className="min-w-0">
+                <Link to={`/enrollments/${c.enrollment}`} className="font-medium hover:underline">
+                  {c.student_name}
+                </Link>
+                <p className="text-muted-foreground text-xs">
+                  <span className="font-mono">{c.number}</span>
+                  {c.shift_name ? ` · ${c.shift_name}` : ""} · {formatDate(c.completed_on)}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {c.cancelled_at && <Badge variant="outline">Cancelled</Badge>}
+              <CertificateActions certificate={c} canSend={canSend} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      {canEmail && (
+        <BulkBar ticks={ticks}>
+          <BulkEmailButton target="enrollments" ids={enrollments} people={people} onSent={ticks.clear} />
+        </BulkBar>
+      )}
+    </div>
   );
 }

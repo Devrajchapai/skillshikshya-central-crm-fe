@@ -336,7 +336,24 @@ export interface ApiLeadActivity {
 
 export type ApiFollowupStatus = "pending" | "completed" | "missed" | "cancelled";
 
-export interface ApiFollowup {
+/**
+ * The remarks shown on a follow-up row (read-only). `remarks` is the first
+ * with text of: the note made on completing it, the note of the call that set
+ * it, the lead's newest call note, the lead's notes.
+ */
+export interface ApiFollowupRemarks {
+  remarks?: string;
+  remarks_source?: "followup" | "call" | "last_call" | "lead" | null;
+  /** Who wrote it (not for the lead's notes). */
+  remarks_by?: string | null;
+  /** When, ISO (not for the lead's notes). */
+  remarks_at?: string | null;
+  call_notes?: string | null;
+  last_call_notes?: string | null;
+  lead_notes?: string | null;
+}
+
+export interface ApiFollowup extends ApiFollowupRemarks {
   id: number;
   lead: number;
   assigned_to: number | null;
@@ -933,7 +950,7 @@ export interface ApiCity {
 /* -------------------------------------------- global (cross-lead) list rows */
 /* Flat read-only rows from /api/followups/, /api/enrollments/, /api/payments/. */
 
-export interface ApiFollowupListRow {
+export interface ApiFollowupListRow extends ApiFollowupRemarks {
   id: number;
   lead: number;
   /** The name to show: the name, else the username, phone or reference. */

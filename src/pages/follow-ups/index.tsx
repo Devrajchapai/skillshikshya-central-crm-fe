@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { ListPager } from "@/components/list-pager";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { type FollowUpRow, useFollowUps, useIsMine, useTakeOverFollowup } from "@/hooks/use-followups";
 import { useAuth } from "@/context/auth";
@@ -34,6 +35,27 @@ import { type CompleteTarget, CompleteFollowUpDialog } from "./complete-follow-u
 import { type FollowUpTarget, FollowUpPanel } from "./follow-up-panel";
 import { MissedBadge } from "./missed-badge";
 import { ScheduleFollowUpDialog } from "./schedule-follow-up-dialog";
+
+/** The row's remarks: two lines (full text on hover), then who and when. Hidden on narrow pages. */
+function RemarksBlock({ remarks }: { remarks: NonNullable<FollowUpRow["remarks"]> }) {
+  const meta =
+    remarks.source === "lead"
+      ? "Lead notes"
+      : [remarks.by, remarks.at ? formatDate(remarks.at) : ""].filter(Boolean).join(" · ");
+  return (
+    <div className="hidden max-w-sm min-w-0 flex-1 @3xl/main:block">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <p className="line-clamp-2 cursor-default text-xs break-words whitespace-pre-line">{remarks.text}</p>
+        </TooltipTrigger>
+        <TooltipContent side="top" align="start" className="max-w-sm text-left whitespace-pre-line">
+          {remarks.text}
+        </TooltipContent>
+      </Tooltip>
+      {meta && <p className="text-muted-foreground mt-0.5 truncate text-[11px]">{meta}</p>}
+    </div>
+  );
+}
 
 const BUCKETS = [
   { key: "overdue", label: "Overdue", tone: "text-destructive" },
@@ -120,6 +142,7 @@ function FollowUpItem({
           </p>
         )}
       </div>
+      {row.remarks && <RemarksBlock remarks={row.remarks} />}
       <div className={cn("shrink-0 text-right", cancelled && "text-muted-foreground line-through decoration-1")}>
         <p className={cn("text-sm font-medium", overdue && "text-destructive")}>
           {relativeToToday(row.dueAt)}

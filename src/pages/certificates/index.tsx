@@ -13,6 +13,9 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { BulkEmailButton } from "@/components/bulk-email-button";
+import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
 import { DeleteCertificateDialog, EarlyBadge } from "@/components/certificate-actions";
 import { ReasonDialog } from "@/components/reason-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -36,9 +39,13 @@ import {
   usePrintCertificate,
   useSendCertificate,
 } from "@/hooks/use-certificates";
+import { useTicks } from "@/hooks/use-ticks";
+import { apiErrorMessage } from "@/lib/api";
+import { fetchUpTo } from "@/lib/fetch-up-to";
 import { formatDate } from "@/lib/leads-format";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { cn } from "@/lib/utils";
+import { certificatesService } from "@/services/certificates.service";
 import type { Certificate, CertificateListParams } from "@/types/certificates";
 import { GiveCertificatesDialog } from "./give-certificates-dialog";
 
@@ -75,9 +82,38 @@ export default function CertificatesPage() {
     [page, status, q],
   );
   const { data, isLoading } = useCertificates(params);
-  const rows = data?.results ?? [];
+  const rows = useMemo(() => data?.results ?? [], [data]);
   const count = data?.count ?? 0;
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+
+  // Ticked by certificate; the email goes to each one's enrollment. Ticks clear with the filter or page.
+  const canEmail = can("email.send");
+  const ticks = useTicks<number>(params);
+  const [fetched, setFetched] = useState<Certificate[]>([]);
+  const [selectingAll, setSelectingAll] = useState(false);
+  const picked = useMemo(() => {
+    const byId = new Map([...fetched, ...rows].map((c) => [c.id, c]));
+    return ticks.ids.flatMap((id) => {
+      const c = byId.get(id);
+      return c ? [c] : [];
+    });
+  }, [fetched, rows, ticks.ids]);
+  const tickedEnrollments = useMemo(() => [...new Set(picked.map((c) => c.enrollment))], [picked]);
+  const tickedPeople = useMemo(() => picked.map((c) => ({ id: c.lead, name: c.student_name })), [picked]);
+  const cols = canEmail ? 7 : 6;
+
+  async function selectAll() {
+    setSelectingAll(true);
+    try {
+      const all = await fetchUpTo((p, size) => certificatesService.list({ ...params, page: p, page_size: size }));
+      setFetched(all);
+      ticks.setMany(all.map((c) => c.id), true);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not tick every certificate"));
+    } finally {
+      setSelectingAll(false);
+    }
+  }
 
   const open = useOpenCertificate();
   const print = usePrintCertificate();
@@ -123,6 +159,11 @@ export default function CertificatesPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                {canEmail && (
+                  <TableHead className="w-10 pl-4">
+                    <TickAllBox ticks={ticks} ids={rows.map((c) => c.id)} label="Tick all certificates on this page" />
+                  </TableHead>
+                )}
                 <TableHead>Certificate</TableHead>
                 <TableHead>Student</TableHead>
                 <TableHead>Course</TableHead>
@@ -135,14 +176,14 @@ export default function CertificatesPage() {
               {isLoading &&
                 Array.from({ length: 5 }).map((_, i) => (
                   <TableRow key={i}>
-                    <TableCell colSpan={6}>
+                    <TableCell colSpan={cols}>
                       <Skeleton className="h-6 w-full" />
                     </TableCell>
                   </TableRow>
                 ))}
               {!isLoading && rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-14 text-center">
+                  <TableCell colSpan={cols} className="py-14 text-center">
                     <Award className="text-muted-foreground mx-auto size-8 opacity-40" />
                     <p className="mt-2 text-sm font-semibold">No certificates</p>
                   </TableCell>
@@ -151,7 +192,16 @@ export default function CertificatesPage() {
               {rows.map((c) => {
                 const cancelled = c.cancelled_at != null;
                 return (
-                  <TableRow key={c.id} className={cn(cancelled && "opacity-70")}>
+                  <TableRow
+                    key={c.id}
+                    className={cn(cancelled && "opacity-70")}
+                    data-state={ticks.has(c.id) ? "selected" : undefined}
+                  >
+                    {canEmail && (
+                      <TableCell className="pl-4">
+                        <TickBox ticks={ticks} id={c.id} label={`Tick ${c.student_name}`} />
+                      </TableCell>
+                    )}
                     <TableCell>
                       <p className="font-mono text-xs font-semibold">{c.number}</p>
                       <EarlyBadge certificate={c} className="mt-1 block" />
@@ -261,6 +311,28 @@ export default function CertificatesPage() {
           </div>
         )}
       </div>
+
+      {canEmail && (
+        <BulkBar
+          ticks={ticks}
+          selectAll={
+            count > rows.length
+              ? {
+                  label: `Select all ${Math.min(count, ticks.limit)} matching`,
+                  onSelect: () => void selectAll(),
+                  loading: selectingAll,
+                }
+              : undefined
+          }
+        >
+          <BulkEmailButton
+            target="enrollments"
+            ids={tickedEnrollments}
+            people={tickedPeople}
+            onSent={ticks.clear}
+          />
+        </BulkBar>
+      )}
 
       {canManage && <GiveCertificatesDialog open={giving} onOpenChange={setGiving} />}
       {canDelete && <DeleteCertificateDialog certificate={deleting} onClose={() => setDeleting(null)} />}

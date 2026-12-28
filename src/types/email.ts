@@ -47,15 +47,28 @@ export interface EmailPreview {
   to: string;
 }
 
+/**
+ * Who a bulk email goes to. Each student or enrollment means its lead, and a
+ * person picked twice gets one email. At least one list, at most 200 people.
+ */
+export interface BulkEmailTargets {
+  leads?: number[];
+  students?: number[];
+  enrollments?: number[];
+}
+
 export interface BulkEmailCheck {
   sending: number;
   no_email: { id: number; name: string }[];
+  /** Students with no lead: they can't be emailed from here. */
+  no_lead?: { id: number; name: string }[];
   missing: { key: string; label: string; leads: number }[];
 }
 
 export interface BulkEmailResult {
   sent: number;
-  skipped: { id: number; name: string; reason: string }[];
+  /** `student` is set on students with no lead (reason "No lead"). */
+  skipped: { id: number; name: string; reason: string; student?: boolean }[];
 }
 
 export interface SentEmail {

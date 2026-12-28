@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { BulkEmailButton } from "@/components/bulk-email-button";
 import { ReasonDialog } from "@/components/reason-dialog";
 import {
   AlertDialog,
@@ -138,6 +139,12 @@ export default function OtjBatchPage() {
   const someShownTicked = shown.some((m) => ticked.has(m.id));
   const tickedOwing = tickedMembers.filter((m) => Number(m.due) > 0);
   const tickedWithCourse = tickedMembers.filter((m) => m.enrollment != null);
+  // Email goes to each ticked member's lead (a lead ticked twice gets one email).
+  const tickedLeads = useMemo(() => [...new Set(tickedMembers.map((m) => m.lead))], [tickedMembers]);
+  const tickedPeople = useMemo(
+    () => tickedMembers.map((m) => ({ id: m.lead, name: m.name, email: m.email })),
+    [tickedMembers],
+  );
 
   function toggle(id: number, on: boolean) {
     setTicked((prev) => {
@@ -194,7 +201,8 @@ export default function OtjBatchPage() {
   const closed = batch.status === "closed" || completed;
   const hasDue = Number(t.due) > 0;
   const rowActions = canAssign || canEditMembers || canRemove || canPay;
-  const canTick = canAssign || canRemove || canPay;
+  const canEmail = can("email.send");
+  const canTick = canAssign || canRemove || canPay || canEmail;
   const cols = 6 + (canTick ? 1 : 0) + (rowActions ? 1 : 0);
 
   return (
@@ -369,6 +377,7 @@ export default function OtjBatchPage() {
                 <Wallet /> Record payment
               </Button>
             )}
+            <BulkEmailButton target="leads" ids={tickedLeads} people={tickedPeople} onSent={clearTicks} />
             {canRemove && (
               <Button
                 size="sm"
