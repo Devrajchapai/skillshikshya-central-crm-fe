@@ -176,3 +176,85 @@ export interface LeadExportRow {
   /** What was exported, in words: "Selected leads", or the tab and filters. */
   what: string;
 }
+
+/* ------------------------------------------ Settings › SMS and WhatsApp */
+
+/** One text setting: what this page saved, and what messages use now. */
+export interface MessagingValue<T = string> {
+  /** "" (or null for delay_ms) means nothing is saved here: the server's value is used. */
+  saved: T;
+  in_use: T;
+  source: SettingsSource;
+}
+
+/** The API key never comes back; only whether one is saved and whether one is in use. */
+export interface MessagingKey {
+  saved: boolean;
+  set: boolean;
+  source: SettingsSource;
+}
+
+export interface SmsProviderSettings {
+  ready: boolean;
+  source: SettingsSource;
+  endpoint: MessagingValue;
+  api_key: MessagingKey;
+  nt_sender_id: MessagingValue;
+  ncell_sender_id: MessagingValue;
+}
+
+export interface WhatsAppProviderSettings {
+  ready: boolean;
+  source: SettingsSource;
+  endpoint: MessagingValue;
+  api_key: MessagingKey;
+  delay_ms: MessagingValue<number | null>;
+}
+
+/** GET /settings/messaging/ — one setting for the whole CRM. */
+export interface MessagingSettings {
+  sms: SmsProviderSettings;
+  whatsapp: WhatsAppProviderSettings;
+  updated_at: string | null;
+  updated_by_name: string;
+}
+
+/** A blank api_key keeps the saved one; api_key_clear removes it. Left-out keys keep their value. */
+export interface SmsSettingsForm {
+  endpoint: string;
+  api_key: string;
+  api_key_clear?: boolean;
+  nt_sender_id: string;
+  ncell_sender_id: string;
+}
+
+export interface WhatsAppSettingsForm {
+  endpoint: string;
+  api_key: string;
+  api_key_clear?: boolean;
+  delay_ms: number | null;
+}
+
+/** PUT /settings/messaging/: send one section or both. */
+export interface MessagingSettingsForm {
+  sms?: Partial<SmsSettingsForm>;
+  whatsapp?: Partial<WhatsAppSettingsForm>;
+}
+
+/** POST /settings/messaging/test/: sends one real message with the card's form, unsaved. */
+export interface MessagingTestBody {
+  channel: "sms" | "whatsapp";
+  to: string;
+  text?: string;
+  sms?: Partial<SmsSettingsForm>;
+  whatsapp?: Partial<WhatsAppSettingsForm>;
+}
+
+export interface MessagingTestResult {
+  ok: boolean;
+  ms: number;
+  error: string | null;
+  provider_id: string;
+  parts: number | null;
+  cost: number | null;
+}

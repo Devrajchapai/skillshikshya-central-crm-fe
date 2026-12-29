@@ -535,11 +535,11 @@ function ReminderChannelsFields({
 
   const boxes: { key: "email_on" | "sms_on" | "whatsapp_on"; label: string; off?: string }[] = [
     { key: "email_on", label: "Email" },
-    { key: "sms_on", label: "SMS", off: reminder.sms_ready ? undefined : "SMS isn't set up on the server" },
+    { key: "sms_on", label: "SMS", off: reminder.sms_ready ? undefined : "SMS isn't set up yet. Set it up on Settings › SMS and WhatsApp." },
     {
       key: "whatsapp_on",
       label: "WhatsApp",
-      off: reminder.whatsapp_ready ? undefined : "WhatsApp isn't set up on the server",
+      off: reminder.whatsapp_ready ? undefined : "WhatsApp isn't set up yet. Set it up on Settings › SMS and WhatsApp.",
     },
   ];
 
