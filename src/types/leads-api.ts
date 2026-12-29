@@ -707,13 +707,15 @@ export interface ApiReminderLog {
   amount: string;
   step: "before_due" | "due_today" | "late" | "call";
   step_display: string;
-  channel: "email" | "sms" | "follow_up";
+  channel: "email" | "sms" | "whatsapp" | "follow_up";
   channel_display: string;
   sent_to: string;
   status: "sending" | "sent" | "failed" | "skipped";
   status_display: string;
   error: string;
   followup: number | null;
+  /** The SMS / WhatsApp message it sent; null for email and follow-up rows. */
+  message: number | null;
   created_at: string;
 }
 
@@ -1354,7 +1356,11 @@ export type ApiTimelineKind =
   /** A Bucket list task linked to the lead: added, done. */
   | "task"
   /** Added to or removed from an OTJ batch, its fee, its course seat. */
-  | "otj";
+  | "otj"
+  /** An SMS or WhatsApp message: "SMS sent", "WhatsApp not sent", "SMS waiting"… */
+  | "message"
+  /** An automation ran after a call or follow-up: "Automation: Switched off". */
+  | "automation";
 
 /** One row of a lead's full history (GET /leads/{id}/timeline/). */
 export interface ApiTimelineItem {
@@ -1372,6 +1378,11 @@ export interface ApiTimelineItem {
   call_recording?: number | null;
   /** An email written to the lead: open it at leads/{id}/emails/{email}/. */
   email?: number | null;
+  /** An SMS / WhatsApp message (kind "message"): its id and channel; null on other kinds. */
+  message?: number | null;
+  channel?: "sms" | "whatsapp" | null;
+  /** kind "automation": the run's id. */
+  automation_run?: number | null;
   amount: string | null;
   duration_seconds: number | null;
   before: Record<string, unknown> | null;

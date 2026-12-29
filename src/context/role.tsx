@@ -43,6 +43,14 @@ export type Capability =
   | "email.templates.add"
   | "email.templates.change"
   | "email.templates.delete"
+  // Saved SMS / WhatsApp texts; reading them is open to everyone signed in.
+  | "messages.templates.add"
+  | "messages.templates.change"
+  | "messages.templates.delete"
+  // Settings › Automations; reading them is open to everyone signed in.
+  | "automations.add"
+  | "automations.change"
+  | "automations.delete"
   // Reading a page or a part of a record.
   | "followups.view"
   | "enquiries.view"
@@ -132,6 +140,12 @@ const LIVE_PERMS: Record<Capability, string | string[]> = {
   "email.templates.add": "lead.add_emailtemplate",
   "email.templates.change": "lead.change_emailtemplate",
   "email.templates.delete": "lead.delete_emailtemplate",
+  "messages.templates.add": "lead.add_messagetemplate",
+  "messages.templates.change": "lead.change_messagetemplate",
+  "messages.templates.delete": "lead.delete_messagetemplate",
+  "automations.add": "lead.add_automation",
+  "automations.change": "lead.change_automation",
+  "automations.delete": "lead.delete_automation",
   "followups.view": "lead.view_followup",
   "enquiries.view": "lead.view_leadcourseinterest",
   "calls.view": "lead.view_leadcall",

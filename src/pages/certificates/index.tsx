@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { BulkEmailButton } from "@/components/bulk-email-button";
+import { BulkMessageButtons } from "@/components/messages/message-buttons";
 import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
 import { DeleteCertificateDialog, EarlyBadge } from "@/components/certificate-actions";
 import { ReasonDialog } from "@/components/reason-dialog";
@@ -40,6 +41,7 @@ import {
   useSendCertificate,
 } from "@/hooks/use-certificates";
 import { useTicks } from "@/hooks/use-ticks";
+import { useSendableChannels } from "@/hooks/use-messages";
 import { apiErrorMessage } from "@/lib/api";
 import { fetchUpTo } from "@/lib/fetch-up-to";
 import { formatDate } from "@/lib/leads-format";
@@ -87,7 +89,8 @@ export default function CertificatesPage() {
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
 
   // Ticked by certificate; the email goes to each one's enrollment. Ticks clear with the filter or page.
-  const canEmail = can("email.send");
+  const canMessage = useSendableChannels().length > 0;
+  const canEmail = can("email.send") || canMessage;
   const ticks = useTicks<number>(params);
   const [fetched, setFetched] = useState<Certificate[]>([]);
   const [selectingAll, setSelectingAll] = useState(false);
@@ -331,6 +334,7 @@ export default function CertificatesPage() {
             people={tickedPeople}
             onSent={ticks.clear}
           />
+          <BulkMessageButtons target="enrollments" ids={tickedEnrollments} onSent={ticks.clear} />
         </BulkBar>
       )}
 

@@ -11,7 +11,7 @@ import {
   Undo2,
   Wallet,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,10 +20,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CopyText } from "@/components/copy-text";
 import { OriginBadge } from "@/components/origin-badge";
+import { MessageComposer } from "@/components/messages/message-composer";
 import { RowActions } from "@/components/row-actions";
 import { JoinBadge } from "@/components/join-badge";
 import { SourceIcon } from "@/components/source-icon";
 import { RowPresence } from "@/components/live/presence";
+import { CHANNEL_ICON, useOfferedChannels } from "@/hooks/use-lead-message-actions";
 import { useAssignLead, useBringBack } from "@/hooks/use-leads";
 import { useLeadStatuses } from "@/hooks/use-lead-config";
 import { useChangeLeadStatus } from "@/hooks/use-lead-status-change";
@@ -31,6 +33,7 @@ import { useCounselors } from "@/hooks/use-users";
 import { formatDate, formatDateTime, formatDue, formatPhone, formatTime, isDueToday, isOverdue, relativeToToday, timeAgo } from "@/lib/leads-format";
 import { phoneMatchesSearch, telHref, whatsappHref } from "@/lib/phone";
 import { cn } from "@/lib/utils";
+import { CHANNEL_LABEL, type MessageChannel } from "@/types/messages";
 import type { LeadListItem, LeadTab } from "@/types/leads";
 import type { ApiLeadAction } from "@/types/leads-api";
 import type { ActivityView } from "./activity-view";
@@ -489,6 +492,11 @@ export function LeadTable({
     () => (counselorsQ.data?.results ?? []).map((u) => ({ value: String(u.id), label: u.name })),
     [counselorsQ.data],
   );
+  // Send SMS / Send WhatsApp from a row's menu: one window for the table.
+  const channels = useOfferedChannels();
+  const [messaging, setMessaging] = useState<{ lead: { id: number; name: string }; channel: MessageChannel } | null>(
+    null,
+  );
   const statusesQ = useLeadStatuses(can.edit);
   const statusOptions = useMemo(
     () =>
@@ -751,6 +759,18 @@ export function LeadTable({
                             shortcut: "S",
                             className: "border-brand-container/40 text-brand-container hover:text-brand-container",
                           },
+                      ...(lead.apiId != null
+                        ? channels.map(({ channel, allowed }, i) => ({
+                            key: `send-${channel}`,
+                            label: `Send ${CHANNEL_LABEL[channel]}`,
+                            icon: CHANNEL_ICON[channel],
+                            disabled: !allowed,
+                            inline: "menu" as const,
+                            separator: i === 0,
+                            onSelect: () =>
+                              setMessaging({ lead: { id: lead.apiId as number, name: lead.fullName }, channel }),
+                          }))
+                        : []),
                       can.edit && {
                         key: "edit",
                         label: "Edit",
@@ -784,6 +804,12 @@ export function LeadTable({
           })}
         </TableBody>
       </Table>
+      <MessageComposer
+        open={messaging != null}
+        channel={messaging?.channel ?? null}
+        lead={messaging?.lead}
+        onClose={() => setMessaging(null)}
+      />
     </div>
   );
 }

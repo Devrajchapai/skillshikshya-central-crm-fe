@@ -53,6 +53,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LeadPresence } from "@/components/live/presence";
 import { useShowLead } from "@/lib/live/presence";
 import { useBringBack, useDeleteLead, useLead } from "@/hooks/use-leads";
+import { useLeadMessageActions } from "@/hooks/use-lead-message-actions";
 import { EnquiriesPanel } from "@/pages/leads/components/enquiries-panel";
 import { EnrollmentsPanel, LeadPaymentsPanel } from "@/pages/leads/components/enrollments-panel";
 import {
@@ -265,6 +266,8 @@ export default function LeadDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const deleteLead = useDeleteLead();
   const [completing, setCompleting] = useState(false);
+  // Send SMS / Send WhatsApp through the CRM (the WhatsApp icon opens the user's own app).
+  const messages = useLeadMessageActions(lead?.apiId != null ? { id: lead.apiId, name: lead.fullName } : null);
 
   if (isLoading) {
     return (
@@ -405,6 +408,18 @@ export default function LeadDetailPage() {
               </Button>
             )}
             {can("email.send") && lead.email && lead.apiId != null && <SendSyllabusButton leadId={lead.apiId} />}
+            {messages.actions.map((a) => (
+              <Button
+                key={a.key}
+                variant="outline"
+                disabled={a.disabled}
+                title={a.disabled ? `You don't have the right to ${a.label.toLowerCase()}` : undefined}
+                onClick={a.onSelect}
+              >
+                {a.icon} {a.label}
+              </Button>
+            ))}
+            {messages.dialog}
             {can("leads.log_activity") && (
               <>
                 <Button aria-keyshortcuts="C" variant="outline" onClick={() => setAction("log_call")}>

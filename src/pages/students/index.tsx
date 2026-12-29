@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { RowActions } from "@/components/row-actions";
 import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
 import { BulkEmailButton } from "@/components/bulk-email-button";
+import { BulkMessageButtons } from "@/components/messages/message-buttons";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -18,6 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAuth } from "@/context/auth";
 import { useRole } from "@/context/role";
+import { useSendableChannels } from "@/hooks/use-messages";
 import { useStudents } from "@/hooks/use-students";
 import { useTicks } from "@/hooks/use-ticks";
 import { fetchUpTo } from "@/lib/fetch-up-to";
@@ -53,7 +55,9 @@ export default function StudentsPage() {
   const canEdit = hasPerm("student.change_student");
   const canPay = useRole().can("payment.record");
   const canDelete = hasPerm("student.delete_student");
-  const canEmail = useRole().can("email.send");
+  // Ticks show for anyone who can email or message the ticked students.
+  const canMessage = useSendableChannels().length > 0;
+  const canEmail = useRole().can("email.send") || canMessage;
   const [deleting, setDeleting] = useState<ApiStudent | null>(null);
   const [paying, setPaying] = useState<{ lead: number; name: string } | null>(null);
   const [editId, setEditId] = useState<number | null>(null);
@@ -316,6 +320,7 @@ export default function StudentsPage() {
         }
       >
         <BulkEmailButton target="students" ids={ticks.ids} people={people} onSent={ticks.clear} />
+        <BulkMessageButtons target="students" ids={ticks.ids} onSent={ticks.clear} />
       </BulkBar>
 
       <StudentFormDialog open={formOpen} onClose={() => setFormOpen(false)} />

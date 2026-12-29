@@ -18,6 +18,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
 import { MonthPicker } from "@/components/month-picker";
+import { BulkMessageButtons } from "@/components/messages/message-buttons";
 import { RowActions } from "@/components/row-actions";
 import {
   AlertDialog,
@@ -58,6 +59,7 @@ import { useAuth } from "@/context/auth";
 import { useRole } from "@/context/role";
 import { useSendDueReminder, useSendReminders, useSetDuesOwner } from "@/hooks/use-dues";
 import { useDueInMonth, useWhoOwes } from "@/hooks/use-reports";
+import { useSendableChannels } from "@/hooks/use-messages";
 import { useTicks } from "@/hooks/use-ticks";
 import { useAgentOptions } from "@/hooks/use-users";
 import { daysText } from "@/lib/due-dates";
@@ -636,7 +638,8 @@ function WhoOwes() {
   // Ticks for the bulk bar: they clear when the list changes.
   const canRemind = can("enrollment.manage");
   const canEmail = can("email.send");
-  const canTick = view === "students" && (canRemind || canEmail);
+  const canMessage = useSendableChannels().length > 0;
+  const canTick = view === "students" && (canRemind || canEmail || canMessage);
   const ticks = useTicks<number>([lateOnly, pausedOnly, filter, owner, view]);
   const byEnrollment = useMemo(() => new Map(rows.map((r) => [r.enrollment, r])), [rows]);
   const [askRemind, setAskRemind] = useState(false);
@@ -832,6 +835,8 @@ function WhoOwes() {
               <Mail /> Email
             </Button>
           )}
+          {/* The text is the user's: the amount due isn't a variable yet, so "Send reminder" stays the email. */}
+          <BulkMessageButtons target="enrollments" ids={ticks.ids} onSent={ticks.clear} />
         </BulkBar>
       )}
 

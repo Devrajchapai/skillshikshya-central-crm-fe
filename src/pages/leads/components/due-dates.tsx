@@ -1,4 +1,4 @@
-import { Plus, X } from "lucide-react";
+import { CalendarClock, Mail, MessageCircleMore, MessageSquareText, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ReasonDialog } from "@/components/reason-dialog";
 import { Button } from "@/components/ui/button";
@@ -106,20 +106,30 @@ const REMINDER_TONE: Record<ApiReminderLog["status"], string> = {
 };
 
 /** Payment reminders sent for an enrollment, newest first. */
+const REMINDER_CHANNEL_ICON = {
+  email: Mail,
+  sms: MessageSquareText,
+  whatsapp: MessageCircleMore,
+  follow_up: CalendarClock,
+} as const;
+
 export function ReminderList({ leadId, enrollmentId }: { leadId?: number; enrollmentId: number }) {
   const { reminders, isLoading } = useEnrollmentReminders(leadId, enrollmentId);
   if (isLoading) return <Skeleton className="h-12 w-full rounded-xl" />;
   if (!reminders.length) return <p className="text-muted-foreground py-3 text-sm">No reminders.</p>;
   return (
     <ul className="divide-border divide-y">
-      {reminders.map((r) => (
+      {reminders.map((r) => {
+        const ChannelIcon = REMINDER_CHANNEL_ICON[r.channel] ?? Mail;
+        return (
         <li key={r.id} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
           <div className="min-w-0">
             <p className="text-sm font-medium">
               {r.step_display} · {formatDate(r.due_on)} · {formatNPR(Number(r.amount))}
             </p>
             <p className="text-muted-foreground text-xs">
-              {formatDateTime(r.created_at)} · {r.channel_display}
+              {formatDateTime(r.created_at)} ·{" "}
+              <ChannelIcon className="inline size-3.5 align-[-2px]" aria-hidden /> {r.channel_display}
               {r.sent_to ? ` · ${r.sent_to}` : ""}
               {r.error ? ` · ${r.error}` : ""}
             </p>
@@ -133,7 +143,8 @@ export function ReminderList({ leadId, enrollmentId }: { leadId?: number; enroll
             {r.status_display}
           </span>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

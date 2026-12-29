@@ -50,6 +50,7 @@ import { sectorHooks, useSectors } from "@/hooks/use-b2b";
 import { cn } from "@/lib/utils";
 import type { ApiLeadSource, ApiPaymentAccount } from "@/types/leads-api";
 import { ActionsSettingsPanel } from "./actions-settings";
+import { AutomationsSettingsPanel } from "./automations-settings";
 import { EmailSettingsPanel } from "./email-settings";
 import { OrbitChatSettingsPanel } from "./orbitchat-settings";
 import { PaymentAccountDeleteDialog } from "./payment-account-delete-dialog";
@@ -68,6 +69,7 @@ type Section =
   | "campaigns"
   | "statuses"
   | "actions"
+  | "automations"
   | "priorities"
   | "tags"
   | "learning_modes"
@@ -89,6 +91,7 @@ const SECTIONS: { key: Section; label: string }[] = [
   { key: "campaigns", label: "Campaigns" },
   { key: "statuses", label: "Statuses" },
   { key: "actions", label: "Actions" },
+  { key: "automations", label: "Automations" },
   { key: "priorities", label: "Priorities" },
   { key: "tags", label: "Tags" },
   { key: "learning_modes", label: "Learning modes" },
@@ -548,6 +551,8 @@ export default function SettingsPage() {
 
         {section === "actions" ? (
           <ActionsSettingsPanel canManage={canManage} />
+        ) : section === "automations" ? (
+          <AutomationsSettingsPanel />
         ) : isSystem ? (
           canManageIntegrations ? (
             section === "storage" ? (

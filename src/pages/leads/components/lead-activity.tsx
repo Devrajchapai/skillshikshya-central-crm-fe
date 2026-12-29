@@ -5,7 +5,7 @@ import { useLeadTimeline } from "@/hooks/use-voice-notes";
 import { formatDateTime } from "@/lib/leads-format";
 import { cn } from "@/lib/utils";
 import { SentEmailDialog } from "./sent-email-dialog";
-import { ICONS, TONES } from "./timeline-kinds";
+import { TONES, iconOf } from "./timeline-kinds";
 import { CallRecordingPlayer, VoiceNotePlayer } from "./voice-notes";
 
 /** The newest few items of the lead's activity, for the side panel. */
@@ -20,7 +20,7 @@ export function RecentActivity({ leadId, limit = 6 }: { leadId: number; limit?: 
     <>
     <ol className="space-y-3">
       {items.map((i) => {
-        const Icon = ICONS[i.kind] ?? StickyNote;
+        const Icon = iconOf(i) ?? StickyNote;
         return (
           <li key={i.id} className="flex gap-3">
             <span

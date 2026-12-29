@@ -9,13 +9,15 @@ import { formatDateTime, formatDue, formatDuration, formatNPR } from "@/lib/lead
 import { cn } from "@/lib/utils";
 import type { ApiTimelineItem, ApiTimelineKind } from "@/types/leads-api";
 import { SentEmailDialog } from "./sent-email-dialog";
-import { ICONS, TONES } from "./timeline-kinds";
+import { TONES, iconOf } from "./timeline-kinds";
 import { CallRecordingPlayer, VoiceNotePlayer } from "./voice-notes";
 
 const KINDS: { value: ApiTimelineKind; label: string }[] = [
   { value: "enquiry", label: "Enquiries" },
   { value: "call", label: "Calls" },
   { value: "email", label: "Emails" },
+  { value: "message", label: "Messages" },
+  { value: "automation", label: "Automations" },
   { value: "contact", label: "Contact people" },
   { value: "visit", label: "Visits" },
   { value: "training", label: "Trainings" },
@@ -66,7 +68,7 @@ function Row({
   last: boolean;
   onOpenEmail: (id: number) => void;
 }) {
-  const Icon = ICONS[i.kind] ?? StickyNote;
+  const Icon = iconOf(i) ?? StickyNote;
   const tone = TONES[i.kind] ?? "bg-muted text-muted-foreground";
   const due = i.kind === "follow_up" ? (i.after?.due as string | undefined) : undefined;
   const facts = [

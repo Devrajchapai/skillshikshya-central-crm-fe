@@ -1,12 +1,14 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { BulkEmailButton } from "@/components/bulk-email-button";
+import { BulkMessageButtons } from "@/components/messages/message-buttons";
 import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
 import { CertificateActions } from "@/components/certificate-actions";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRole } from "@/context/role";
 import { useCertificates } from "@/hooks/use-certificates";
+import { useSendableChannels } from "@/hooks/use-messages";
 import { useTicks } from "@/hooks/use-ticks";
 import { formatDate } from "@/lib/leads-format";
 
@@ -14,7 +16,8 @@ import { formatDate } from "@/lib/leads-format";
 export function BatchCertificatesPanel({ batchId, canSend }: { batchId: number; canSend: boolean }) {
   const { data, isLoading } = useCertificates({ course_batch: batchId });
   const rows = useMemo(() => data?.results ?? [], [data]);
-  const canEmail = useRole().can("email.send");
+  const canMessage = useSendableChannels().length > 0;
+  const canEmail = useRole().can("email.send") || canMessage;
   // Ticked by certificate; the email goes to each one's enrollment.
   const ticks = useTicks<number>(batchId);
   const picked = useMemo(() => {
@@ -70,6 +73,7 @@ export function BatchCertificatesPanel({ batchId, canSend }: { batchId: number; 
       {canEmail && (
         <BulkBar ticks={ticks}>
           <BulkEmailButton target="enrollments" ids={enrollments} people={people} onSent={ticks.clear} />
+          <BulkMessageButtons target="enrollments" ids={enrollments} onSent={ticks.clear} />
         </BulkBar>
       )}
     </div>

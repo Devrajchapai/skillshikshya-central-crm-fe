@@ -102,8 +102,8 @@ export interface AutoEmail extends AutoEmailWords {
   to: string;
   when: string;
   enabled: boolean;
-  /** Payment reminder only: when each step goes out. */
-  reminder: ReminderDays | null;
+  /** Payment reminder only: when each step goes out, and how. */
+  reminder: ReminderSettings | null;
   can_turn_off: boolean;
   /** False when the words are fixed (only on/off and CC). */
   words: boolean;
@@ -125,8 +125,33 @@ export interface ReminderDays {
   call_days: number;
 }
 
+/** A reminder step that can also go by SMS / WhatsApp (the call step never does). */
+export type ReminderMessageStep = "before_due" | "due_today" | "late";
+
+/** What the payment reminder sends besides the days: email, SMS and WhatsApp. */
+export interface ReminderChannels {
+  email_on: boolean;
+  sms_on: boolean;
+  whatsapp_on: boolean;
+  /** Which steps also go by SMS / WhatsApp. */
+  message_steps: ReminderMessageStep[];
+  sms_text: string;
+  whatsapp_text: string;
+}
+
+export interface ReminderSettings extends ReminderDays, ReminderChannels {
+  built_in_sms_text: string;
+  built_in_whatsapp_text: string;
+  /** false: the server can't send on it yet. */
+  sms_ready: boolean;
+  whatsapp_ready: boolean;
+  /** The only variables the reminder SMS / WhatsApp may use. */
+  message_variables: { key: string; label: string; sample: string }[];
+}
+
 export type AutoEmailSave = Partial<AutoEmailWords> &
-  Partial<ReminderDays> & { enabled?: boolean; cc?: string[] };
+  Partial<ReminderDays> &
+  Partial<ReminderChannels> & { enabled?: boolean; cc?: string[] };
 
 export interface EmailSocial {
   network: string;

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { BulkEmailButton } from "@/components/bulk-email-button";
+import { BulkMessageButtons } from "@/components/messages/message-buttons";
 import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
 import { Chip } from "@/components/chips";
 import { JoinBadge, RepeatBadge } from "@/components/join-badge";
@@ -19,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRole } from "@/context/role";
 import { useBatchSheet, useBatchStudents } from "@/hooks/use-batches";
+import { useSendableChannels } from "@/hooks/use-messages";
 import { type Ticks, useTicks } from "@/hooks/use-ticks";
 import { saveCsv } from "@/lib/download";
 import { formatDate, formatNPR, formatPhone } from "@/lib/leads-format";
@@ -156,7 +158,8 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
       : undefined,
   };
   // Ticked rows (by enrollment) for the bulk bar; they clear when the filters change.
-  const canEmail = can("email.send");
+  const canMessage = useSendableChannels().length > 0;
+  const canEmail = can("email.send") || canMessage;
   const ticks = useTicks<number>({ status, owing, search });
   const people = useMemo(() => {
     const byEnrollment = new Map(
@@ -397,6 +400,7 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
           }
         >
           <BulkEmailButton target="enrollments" ids={ticks.ids} people={people} onSent={ticks.clear} />
+          <BulkMessageButtons target="enrollments" ids={ticks.ids} onSent={ticks.clear} />
         </BulkBar>
       )}
 

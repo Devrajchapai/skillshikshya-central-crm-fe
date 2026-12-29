@@ -1,7 +1,11 @@
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { BulkEmailButton } from "@/components/bulk-email-button";
+import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
 import { DateRange } from "@/components/date-range";
+import { BulkMessageButtons } from "@/components/messages/message-buttons";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
@@ -22,10 +26,16 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useRole } from "@/context/role";
 import { useCourses } from "@/hooks/use-courses";
 import { useLeadActions } from "@/hooks/use-lead-actions";
 import { useLeadStatuses } from "@/hooks/use-lead-config";
+import { useSendableChannels } from "@/hooks/use-messages";
 import { usePhysicalCounselling } from "@/hooks/use-physical-counselling";
+import { useTicks } from "@/hooks/use-ticks";
+import { apiErrorMessage } from "@/lib/api";
+import { fetchUpTo } from "@/lib/fetch-up-to";
+import { physicalCounsellingService } from "@/services/physical-counselling.service";
 import { useCounselors, useUsers } from "@/hooks/use-users";
 import { formatDateTime, formatPhone } from "@/lib/leads-format";
 import { StatusBadge } from "@/pages/leads/components/lead-badges";
@@ -35,10 +45,24 @@ const PAGE_SIZE = 20;
 const COLS = 7;
 const ALL = "all";
 
-function CounsellingRow({ row, onOpen }: { row: PhysicalCounsellingRow; onOpen: () => void }) {
+function CounsellingRow({
+  row,
+  onOpen,
+  tick,
+}: {
+  row: PhysicalCounsellingRow;
+  onOpen: () => void;
+  /** The row's checkbox, when the bulk bar is offered. */
+  tick?: React.ReactNode;
+}) {
   return (
     <TableRow className="cursor-pointer" onClick={onOpen}>
-      <TableCell className="pl-6">
+      {tick && (
+        <TableCell className="w-10 pl-6" onClick={(e) => e.stopPropagation()}>
+          {tick}
+        </TableCell>
+      )}
+      <TableCell className={tick ? undefined : "pl-6"}>
         <Link
           to={`/leads/${row.lead}`}
           className="font-semibold hover:underline"
@@ -217,8 +241,40 @@ export default function PhysicalCounsellingPage() {
   useEffect(() => setPage(1), [filters]);
 
   const list = usePhysicalCounselling({ ...filters, page, page_size: PAGE_SIZE });
-  const rows = list.data?.results ?? [];
+  const rows = useMemo(() => list.data?.results ?? [], [list.data]);
   const count = list.data?.count ?? 0;
+  // Ticked leads, for one email or message each; they clear with the filters or page.
+  const canEmail = useRole().can("email.send");
+  const canMessage = useSendableChannels().length > 0;
+  const canTick = canEmail || canMessage;
+  const cols = COLS + (canTick ? 1 : 0);
+  const ticks = useTicks<number>({ filters, page });
+  const [fetched, setFetched] = useState<PhysicalCounsellingRow[]>([]);
+  const [selectingAll, setSelectingAll] = useState(false);
+  const people = useMemo(() => {
+    const byLead = new Map([...fetched, ...rows].map((r) => [r.lead, r]));
+    return ticks.ids.flatMap((id) => {
+      const r = byLead.get(id);
+      return r ? [{ id: r.lead, name: r.lead_name }] : [];
+    });
+  }, [fetched, rows, ticks.ids]);
+
+  async function selectAll() {
+    setSelectingAll(true);
+    try {
+      const all = await fetchUpTo((p, size) => physicalCounsellingService.list({ ...filters, page: p, page_size: size }));
+      setFetched(all);
+      ticks.setMany(
+        all.map((r) => r.lead),
+        true,
+      );
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not tick every lead"));
+    } finally {
+      setSelectingAll(false);
+    }
+  }
+
   const filtered =
     !!debounced || !!from || !!to || !!course || [counselledBy, counselor, status, action].some((v) => v !== ALL);
 
@@ -291,7 +347,12 @@ export default function PhysicalCounsellingPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="pl-6">Lead</TableHead>
+                {canTick && (
+                  <TableHead className="w-10 pl-6">
+                    <TickAllBox ticks={ticks} ids={rows.map((r) => r.lead)} label="Tick all on this page" />
+                  </TableHead>
+                )}
+                <TableHead className={canTick ? undefined : "pl-6"}>Lead</TableHead>
                 <TableHead>Course</TableHead>
                 <TableHead>Counselor</TableHead>
                 <TableHead>Last remarks</TableHead>
@@ -304,26 +365,52 @@ export default function PhysicalCounsellingPage() {
               {list.isLoading &&
                 Array.from({ length: 3 }).map((_, i) => (
                   <TableRow key={i}>
-                    <TableCell colSpan={COLS} className="pl-6">
+                    <TableCell colSpan={cols} className="pl-6">
                       <Skeleton className="h-5 w-full" />
                     </TableCell>
                   </TableRow>
                 ))}
               {!list.isLoading && rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={COLS} className="text-muted-foreground py-10 text-center">
+                  <TableCell colSpan={cols} className="text-muted-foreground py-10 text-center">
                     {filtered ? "No sessions match these filters." : "No physical counselling sessions yet."}
                   </TableCell>
                 </TableRow>
               )}
               {rows.map((r) => (
-                <CounsellingRow key={r.lead} row={r} onOpen={() => navigate(`/leads/${r.lead}`)} />
+                <CounsellingRow
+                  key={r.lead}
+                  row={r}
+                  onOpen={() => navigate(`/leads/${r.lead}`)}
+                  tick={
+                    canTick ? (
+                      <TickBox ticks={ticks} id={r.lead} label={`Tick ${r.lead_name || "lead"}`} />
+                    ) : undefined
+                  }
+                />
               ))}
             </TableBody>
           </Table>
         </div>
         <Pager page={page} count={count} shown={rows.length} onPage={setPage} />
       </div>
+      {canTick && (
+        <BulkBar
+          ticks={ticks}
+          selectAll={
+            count > rows.length
+              ? {
+                  label: `Select all ${Math.min(count, ticks.limit)} matching`,
+                  onSelect: () => void selectAll(),
+                  loading: selectingAll,
+                }
+              : undefined
+          }
+        >
+          <BulkEmailButton target="leads" ids={ticks.ids} people={people} noun="lead" onSent={ticks.clear} />
+          <BulkMessageButtons target="leads" ids={ticks.ids} noun="lead" onSent={ticks.clear} />
+        </BulkBar>
+      )}
     </div>
   );
 }

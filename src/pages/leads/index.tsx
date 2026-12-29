@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { BulkMessageButtons } from "@/components/messages/message-buttons";
 import { Combobox } from "@/components/ui/combobox";
 import {
   Dialog,
@@ -481,6 +482,12 @@ export default function LeadsPage() {
                   <Mail /> Email
                 </Button>
               )}
+              <BulkMessageButtons
+                target="leads"
+                ids={selectedApiIds}
+                noun="lead"
+                onSent={() => setSelected(new Set())}
+              />
               {can("leads.assign") && (
                 <Button loading={bulkAssign.isPending}
                   size="sm"

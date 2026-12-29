@@ -42,6 +42,7 @@ import { LeadPresence } from "@/components/live/presence";
 import { useShowLead } from "@/lib/live/presence";
 import { useRole } from "@/context/role";
 import { useBringBack, useLead, useLeadEnrollments, useUpdateLead } from "@/hooks/use-leads";
+import { useLeadMessageActions } from "@/hooks/use-lead-message-actions";
 import {
   formatDate,
   formatDateTime,
@@ -207,6 +208,10 @@ export function LeadSidePanel({
   // The Interested in next batch chip, asking which batch.
   const [batchFor, setBatchFor] = useState<ApiLeadAction | null>(null);
   const bringBack = useBringBack();
+  // Send SMS / Send WhatsApp through the CRM (the WhatsApp button above opens the user's own app).
+  const messages = useLeadMessageActions(
+    lead?.apiId != null ? { id: lead.apiId, name: lead.fullName } : null,
+  );
 
   const nextFollowUp = lead?.followUps
     .filter((f) => f.status === "pending" || f.status === "overdue")
@@ -367,6 +372,22 @@ export function LeadSidePanel({
                     {can("email.send") && lead.email && lead.apiId != null && (
                       <SendSyllabusButton leadId={lead.apiId} />
                     )}
+                  </div>
+                )}
+                {messages.actions.length > 0 && (
+                  <div className="col-span-2 flex gap-2 [&>*]:flex-1">
+                    {messages.actions.map((a) => (
+                      <Button
+                        key={a.key}
+                        variant="outline"
+                        disabled={a.disabled}
+                        title={a.disabled ? `You don't have the right to ${a.label.toLowerCase()}` : undefined}
+                        onClick={a.onSelect}
+                      >
+                        {a.icon} {a.label}
+                      </Button>
+                    ))}
+                    {messages.dialog}
                   </div>
                 )}
                 {canLog && (

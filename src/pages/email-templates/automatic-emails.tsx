@@ -1,9 +1,10 @@
 /** Email templates › Automatic: the emails the CRM sends by itself. Pick one on the left, change it on the right. */
 import { AlertTriangle, RotateCcw, Send, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { EmailFields } from "@/components/email/email-fields";
 import { EmailPreviewFrame } from "@/components/email/email-preview-frame";
+import { MessageTextField } from "@/components/messages/message-text-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -29,10 +31,19 @@ import {
   useSaveAutoEmail,
   useTestAutoEmail,
 } from "@/hooks/use-email";
+import { useMessageChannels } from "@/hooks/use-messages";
 import { apiErrorMessage, fieldErrorsOf } from "@/lib/api";
+import { fillSamples, hasTextProblem, messageTextProblems } from "@/lib/messages";
 import { formatDateTime } from "@/lib/leads-format";
 import { cn } from "@/lib/utils";
-import type { AutoEmail, EmailVariable, ReminderDays } from "@/types/email";
+import type {
+  AutoEmail,
+  EmailVariable,
+  ReminderChannels,
+  ReminderDays,
+  ReminderMessageStep,
+  ReminderSettings,
+} from "@/types/email";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TOKEN = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
@@ -45,7 +56,16 @@ interface Form {
   cc: string[];
   /** Payment reminder's days, as typed. */
   days: Record<keyof ReminderDays, string> | null;
+  /** Payment reminder's email / SMS / WhatsApp. */
+  channels: ReminderChannels | null;
 }
+
+const MESSAGE_STEPS: { key: ReminderMessageStep; label: string }[] = [
+  { key: "before_due", label: "Before the due date" },
+  { key: "due_today", label: "On the due date" },
+  { key: "late", label: "When late" },
+];
+const DEFAULT_MAX = { sms: 1000, whatsapp: 4000 } as const;
 
 const DAY_FIELDS: { key: keyof ReminderDays; label: string }[] = [
   { key: "days_before", label: "Days before due" },
@@ -61,7 +81,18 @@ function formOf(e: AutoEmail): Form {
         call_days: String(e.reminder.call_days),
       }
     : null;
-  return { subject: e.subject, message: e.message, closing: e.closing, signoff: e.signoff, cc: e.cc, days };
+  const r = e.reminder;
+  const channels: ReminderChannels | null = r
+    ? {
+        email_on: r.email_on ?? true,
+        sms_on: r.sms_on ?? false,
+        whatsapp_on: r.whatsapp_on ?? false,
+        message_steps: r.message_steps ?? ["before_due", "due_today", "late"],
+        sms_text: r.sms_text ?? "",
+        whatsapp_text: r.whatsapp_text ?? "",
+      }
+    : null;
+  return { subject: e.subject, message: e.message, closing: e.closing, signoff: e.signoff, cc: e.cc, days, channels };
 }
 
 function same(a: Form, b: Form) {
@@ -200,6 +231,12 @@ function AutoEmailForm({ email, onDirty }: { email: AutoEmail; onDirty: (dirty: 
     ? { subject: form.subject, message: form.message, closing: form.closing, signoff: form.signoff }
     : undefined;
   const preview = useAutoEmailPreview(email.kind, words, undefined);
+  const channelsQ = useMessageChannels();
+  const maxLength = {
+    sms: channelsQ.data?.sms.max_length ?? DEFAULT_MAX.sms,
+    whatsapp: channelsQ.data?.whatsapp.max_length ?? DEFAULT_MAX.whatsapp,
+  };
+  const channelProblem = form.channels && email.reminder ? reminderChannelsProblem(form.channels, email.reminder, maxLength) : "";
 
   function load(next: AutoEmail) {
     const f = formOf(next);
@@ -223,6 +260,7 @@ function AutoEmailForm({ email, onDirty }: { email: AutoEmail; onDirty: (dirty: 
               call_days: Number(form.days.call_days),
             }
           : {}),
+        ...(form.channels ?? {}),
       },
       {
         onSuccess: (data) => {
@@ -294,10 +332,20 @@ function AutoEmailForm({ email, onDirty }: { email: AutoEmail; onDirty: (dirty: 
           </div>
         )}
 
+        {form.channels && email.reminder && (
+          <ReminderChannelsFields
+            reminder={email.reminder}
+            value={form.channels}
+            maxLength={maxLength}
+            errors={errors}
+            onChange={(channels) => setForm((f) => ({ ...f, channels }))}
+          />
+        )}
+
         {email.words && (
           <>
             <div className="space-y-1.5">
-              <Label>Message</Label>
+              <Label>{form.channels ? "Email message" : "Message"}</Label>
               <EmailFields
                 value={{ subject: form.subject, body: form.message }}
                 resetKey={resetKey}
@@ -383,7 +431,7 @@ function AutoEmailForm({ email, onDirty }: { email: AutoEmail; onDirty: (dirty: 
                 type="submit"
                 variant="brand"
                 loading={save.isPending}
-                disabled={!dirty || unknown.length > 0 || (email.words && !form.subject.trim())}
+                disabled={!dirty || unknown.length > 0 || (email.words && !form.subject.trim()) || !!channelProblem}
               >
                 Save
               </Button>
@@ -439,6 +487,176 @@ function AutoEmailForm({ email, onDirty }: { email: AutoEmail; onDirty: (dirty: 
         </AlertDialogContent>
       </AlertDialog>
     </form>
+  );
+}
+
+/** Why the reminder's Send by block can't be saved yet, or "". */
+function reminderChannelsProblem(
+  c: ReminderChannels,
+  r: ReminderSettings,
+  maxLength: { sms: number; whatsapp: number },
+): string {
+  if (!c.email_on && !c.sms_on && !c.whatsapp_on) return "Keep at least one of email, SMS or WhatsApp on.";
+  if ((c.sms_on || c.whatsapp_on) && c.message_steps.length === 0) return "Pick at least one step.";
+  const known = new Set(r.message_variables.map((v) => v.key));
+  for (const ch of ["sms", "whatsapp"] as const) {
+    if (!c[`${ch}_on`]) continue;
+    const text = c[`${ch}_text`];
+    if (!text.trim()) return "Write the message.";
+    if (hasTextProblem(messageTextProblems(text, known, maxLength[ch]))) return "Fix the message.";
+  }
+  return "";
+}
+
+/**
+ * Payment reminder › Send by: email, SMS and WhatsApp, the steps the messages
+ * go on, and each message's text with a sample preview.
+ */
+function ReminderChannelsFields({
+  reminder,
+  value,
+  maxLength,
+  errors,
+  onChange,
+}: {
+  reminder: ReminderSettings;
+  value: ReminderChannels;
+  maxLength: { sms: number; whatsapp: number };
+  errors: Record<string, string>;
+  onChange: (next: ReminderChannels) => void;
+}) {
+  const set = (patch: Partial<ReminderChannels>) => onChange({ ...value, ...patch });
+  const variables: EmailVariable[] = useMemo(
+    () => reminder.message_variables.map((v) => ({ ...v, group: "Variables" })),
+    [reminder.message_variables],
+  );
+  const noneOn = !value.email_on && !value.sms_on && !value.whatsapp_on;
+  const messagesOn = value.sms_on || value.whatsapp_on;
+
+  const boxes: { key: "email_on" | "sms_on" | "whatsapp_on"; label: string; off?: string }[] = [
+    { key: "email_on", label: "Email" },
+    { key: "sms_on", label: "SMS", off: reminder.sms_ready ? undefined : "SMS isn't set up on the server" },
+    {
+      key: "whatsapp_on",
+      label: "WhatsApp",
+      off: reminder.whatsapp_ready ? undefined : "WhatsApp isn't set up on the server",
+    },
+  ];
+
+  return (
+    <div className="space-y-4 rounded-lg border p-4">
+      <div className="space-y-2">
+        <Label>Send by</Label>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {boxes.map((b) => {
+            // Not set up: it can still be turned off, never on.
+            const disabled = !!b.off && !value[b.key];
+            return (
+              <label
+                key={b.key}
+                title={b.off}
+                className={cn("flex items-center gap-2 text-sm", disabled && "text-muted-foreground")}
+              >
+                <Checkbox
+                  checked={value[b.key]}
+                  disabled={disabled}
+                  onCheckedChange={(on) => set({ [b.key]: on === true })}
+                />
+                {b.label}
+                {b.off && <span className="text-muted-foreground text-xs">({b.off})</span>}
+              </label>
+            );
+          })}
+        </div>
+        {noneOn ? (
+          <p className="text-destructive text-xs">Keep at least one of email, SMS or WhatsApp on.</p>
+        ) : (
+          errors.email_on && <p className="text-destructive text-xs">{errors.email_on}</p>
+        )}
+        {!value.email_on && !noneOn && (
+          <p className="text-muted-foreground text-xs">
+            No email goes out. The email's words below are kept for when it's turned back on.
+          </p>
+        )}
+      </div>
+
+      {messagesOn && (
+        <div className="space-y-2">
+          <Label>SMS / WhatsApp for</Label>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            {MESSAGE_STEPS.map((st) => (
+              <label key={st.key} className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={value.message_steps.includes(st.key)}
+                  onCheckedChange={(on) =>
+                    set({
+                      message_steps: MESSAGE_STEPS.map((x) => x.key).filter((k) =>
+                        k === st.key ? on === true : value.message_steps.includes(k),
+                      ),
+                    })
+                  }
+                />
+                {st.label}
+              </label>
+            ))}
+          </div>
+          {value.message_steps.length === 0 ? (
+            <p className="text-destructive text-xs">Pick at least one step.</p>
+          ) : errors.message_steps ? (
+            <p className="text-destructive text-xs">{errors.message_steps}</p>
+          ) : (
+            <p className="text-muted-foreground text-xs">The call step is never a message.</p>
+          )}
+        </div>
+      )}
+
+      {(["sms", "whatsapp"] as const).map((ch) => {
+        if (!value[`${ch}_on`]) return null;
+        const label = ch === "sms" ? "SMS" : "WhatsApp";
+        const text = value[`${ch}_text`];
+        const builtIn = reminder[`built_in_${ch}_text`];
+        return (
+          <MessageTextField
+            key={ch}
+            id={`reminder-${ch}`}
+            label={`${label} text`}
+            value={text}
+            onChange={(t) => set({ [`${ch}_text`]: t })}
+            channel={ch}
+            maxLength={maxLength[ch]}
+            variables={variables}
+            partsSuffix=" per student"
+            rows={ch === "sms" ? 4 : 6}
+            error={errors[`${ch}_text`] || (text.trim() ? undefined : "Write the message.")}
+            actions={
+              builtIn && text !== builtIn ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7"
+                  onClick={() => set({ [`${ch}_text`]: builtIn })}
+                >
+                  <RotateCcw /> Reset to the built-in text
+                </Button>
+              ) : undefined
+            }
+          >
+            {text.trim() && (
+              <div className="bg-muted/40 rounded-md border px-3 py-2">
+                <p className="text-muted-foreground mb-1 text-xs">Preview with sample values</p>
+                <p className="text-sm whitespace-pre-wrap">{fillSamples(text, reminder.message_variables)}</p>
+              </div>
+            )}
+            <p className="text-muted-foreground text-xs">
+              {ch === "sms"
+                ? "One SMS per student per step. Sent one by one in the morning, 20–60 seconds apart."
+                : "One WhatsApp message per student per step. Sent one by one in the morning, 20–60 seconds apart."}
+            </p>
+          </MessageTextField>
+        );
+      })}
+    </div>
   );
 }
 
