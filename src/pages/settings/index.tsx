@@ -61,6 +61,7 @@ import { CertificateTemplatesSettingsPanel } from "./certificate-templates-setti
 import { useCertificateTemplateRights } from "@/hooks/use-certificate-templates";
 import { LeadExportSettingsPanel } from "./lead-export-settings";
 import { StorageSettingsPanel } from "./storage-settings";
+import { MessagingSettingsPanel } from "./messaging-settings";
 import { FonepaySettingsPanel } from "./fonepay-settings";
 import { TidyCalSettingsPanel } from "./tidycal-settings";
 import { WorkspacesSettingsPanel } from "./workspaces-settings";
@@ -79,6 +80,7 @@ type Section =
   | "payment_accounts"
   | "storage"
   | "email"
+  | "messaging"
   | "tidycal"
   | "fonepay"
   | "orbitchat"
@@ -102,6 +104,7 @@ const SECTIONS: { key: Section; label: string }[] = [
   { key: "payment_accounts", label: "Payment accounts" },
   { key: "storage", label: "Cloud storage" },
   { key: "email", label: "Email" },
+  { key: "messaging", label: "SMS and WhatsApp" },
   { key: "tidycal", label: "TidyCal" },
   { key: "fonepay", label: "Fonepay" },
   { key: "orbitchat", label: "Orbit chat" },
@@ -426,7 +429,7 @@ export default function SettingsPage() {
   // ?section=tidycal opens that section (the Online counseling page links here).
   const [searchParams] = useSearchParams();
   const asked = searchParams.get("section");
-  // Cloud storage, Workspaces and Organisation are shared; every other section is the open workspace's own.
+  // Cloud storage, SMS and WhatsApp, Workspaces and Organisation are shared; every other section is the open workspace's own.
   const { workspace, workspaces, isB2B } = useWorkspace();
   // Certificate templates: admins, and anyone with a template right.
   const sections = sectionsFor(isB2B, useCertificateTemplateRights().canOpen);
@@ -500,10 +503,11 @@ export default function SettingsPage() {
     }
   }
 
-  // Cloud storage, Email, TidyCal, Fonepay, Orbit chat, Workspaces and Organisation have their own panels, not the list + editor.
+  // Cloud storage, Email, SMS and WhatsApp, TidyCal, Fonepay, Orbit chat, Workspaces and Organisation have their own panels, not the list + editor.
   const isSystem =
     section === "storage" ||
     section === "email" ||
+    section === "messaging" ||
     section === "tidycal" ||
     section === "fonepay" ||
     section === "orbitchat" ||
@@ -514,7 +518,11 @@ export default function SettingsPage() {
   const { user } = useAuth();
   const canManageIntegrations = !!user?.is_staff;
   const shared =
-    section === "storage" || section === "workspaces" || section === "organisation" || section === "certificate";
+    section === "storage" ||
+    section === "messaging" ||
+    section === "workspaces" ||
+    section === "organisation" ||
+    section === "certificate";
 
   return (
     <div className="space-y-6">
@@ -576,6 +584,8 @@ export default function SettingsPage() {
               <TidyCalSettingsPanel />
             ) : section === "fonepay" ? (
               <FonepaySettingsPanel />
+            ) : section === "messaging" ? (
+              <MessagingSettingsPanel />
             ) : section === "orbitchat" ? (
               <OrbitChatSettingsPanel />
             ) : (

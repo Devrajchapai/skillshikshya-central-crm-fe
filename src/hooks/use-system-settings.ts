@@ -5,6 +5,8 @@ import { systemSettingsService } from "@/services/system-settings.service";
 import type {
   EmailSettingsForm,
   FonepaySettingsForm,
+  MessagingSettingsForm,
+  MessagingTestBody,
   OrganisationSettingsForm,
   StorageSettingsForm,
   TidyCalSettingsForm,
@@ -15,6 +17,7 @@ const EMAIL_KEY = ["settings", "email"];
 const ORGANISATION_KEY = ["settings", "organisation"];
 const TIDYCAL_KEY = ["settings", "tidycal"];
 const FONEPAY_KEY = ["settings", "fonepay"];
+const MESSAGING_KEY = ["settings", "messaging"];
 
 export function useStorageSettings(enabled = true) {
   return useQuery({
@@ -67,6 +70,38 @@ export function useSendTestEmail() {
     mutationFn: (payload: EmailSettingsForm & { to: string }) =>
       systemSettingsService.sendTestEmail(payload),
     onError: (e) => toast.error(apiErrorMessage(e, "Couldn't send the test email")),
+  });
+}
+
+export function useMessagingSettings(enabled = true) {
+  return useQuery({
+    queryKey: MESSAGING_KEY,
+    queryFn: () => systemSettingsService.getMessaging(),
+    enabled,
+  });
+}
+
+/**
+ * Field errors are left to the card. After a save the sending screens, the
+ * automation editor and the payment reminder re-ask which channels are ready.
+ */
+export function useSaveMessagingSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: MessagingSettingsForm) => systemSettingsService.saveMessaging(payload),
+    onSuccess: (data) => {
+      qc.setQueryData(MESSAGING_KEY, data);
+      void qc.invalidateQueries({ queryKey: ["messages", "channels"] });
+      void qc.invalidateQueries({ queryKey: ["automations", "options"] });
+      void qc.invalidateQueries({ queryKey: ["emails", "automatic"] });
+    },
+  });
+}
+
+/** Errors (400) are left to the card: they can be field errors or a detail. */
+export function useTestMessaging() {
+  return useMutation({
+    mutationFn: (payload: MessagingTestBody) => systemSettingsService.testMessaging(payload),
   });
 }
 

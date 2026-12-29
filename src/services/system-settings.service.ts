@@ -3,6 +3,10 @@ import type { Paginated } from "@/types";
 import type {
   LeadExportRow,
   LeadExportSettings,
+  MessagingSettings,
+  MessagingSettingsForm,
+  MessagingTestBody,
+  MessagingTestResult,
   EmailSettings,
   EmailSettingsForm,
   EmailTestResult,
@@ -51,6 +55,25 @@ export const systemSettingsService = {
   /** Sends one test email with the form values (unsaved is fine). */
   async sendTestEmail(payload: EmailSettingsForm & { to: string }) {
     const { data } = await api.post<EmailTestResult>("/settings/email/test/", payload, {
+      timeout: 60_000,
+    });
+    return data;
+  },
+
+  /** SMS (Easy Service) and WhatsApp (Branding Beam) accounts. Blank fields use the server's .env. */
+  async getMessaging() {
+    const { data } = await api.get<MessagingSettings>("/settings/messaging/");
+    return data;
+  },
+
+  async saveMessaging(payload: MessagingSettingsForm) {
+    const { data } = await api.put<MessagingSettings>("/settings/messaging/", payload);
+    return data;
+  },
+
+  /** Sends one real (charged) message with the card's form, unsaved. The provider can take ~35 s. */
+  async testMessaging(payload: MessagingTestBody) {
+    const { data } = await api.post<MessagingTestResult>("/settings/messaging/test/", payload, {
       timeout: 60_000,
     });
     return data;

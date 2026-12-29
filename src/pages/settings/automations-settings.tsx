@@ -610,7 +610,11 @@ function AutomationForm({ automation, onClose }: { automation: Automation | null
                     className="flex-col items-start gap-0"
                   >
                     {t.label}
-                    {off && <span className="text-muted-foreground text-xs">{t.label} isn't set up on the server</span>}
+                    {off && (
+                      <span className="text-muted-foreground text-xs">
+                        {t.label} isn't set up yet (Settings › SMS and WhatsApp)
+                      </span>
+                    )}
                   </DropdownMenuItem>
                 );
               })}
@@ -670,7 +674,7 @@ function StepRow({
           {index + 1}
         </span>
         <span className="text-sm font-medium">{label}</span>
-        {channel && !channel.ready && <Badge variant="warning">{label} isn't set up on the server</Badge>}
+        {channel && !channel.ready && <Badge variant="warning">{label} isn't set up yet</Badge>}
         <div className="ml-auto flex gap-0.5">
           <Button
             type="button"
