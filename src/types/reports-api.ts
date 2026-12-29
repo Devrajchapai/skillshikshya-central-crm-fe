@@ -235,6 +235,14 @@ export interface DuesPerson {
   counselor_name?: string | null;
   seat_state?: "seated" | "paused" | "none";
   paused_on?: string | null;
+  /** Who chases the money batch's dues (Dues › By batch). */
+  dues_owner?: number | null;
+  dues_owner_name?: string | null;
+  /** The student's email, else the lead's. */
+  email?: string | null;
+  /** Where the student sits now; the money stays on `batch`, so a moved student shows under that. */
+  current_batch?: number | null;
+  current_batch_name?: string | null;
 }
 
 export interface WhoOwesRow extends DuesPerson {
@@ -261,7 +269,12 @@ export interface WhoOwesReport {
   /** Rows added up per counselor; counselor null = nobody assigned. */
   by_counselor?: (OwedGroup & { counselor: number | null; counselor_name: string | null })[];
   /** Rows added up per money batch; batch null = no batch. */
-  by_batch?: (OwedGroup & { batch: number | null; batch_name: string | null })[];
+  by_batch?: (OwedGroup & {
+    batch: number | null;
+    batch_name: string | null;
+    dues_owner?: number | null;
+    dues_owner_name?: string | null;
+  })[];
   results: WhoOwesRow[];
   error?: string;
 }
@@ -282,6 +295,23 @@ export interface WhoOwesParams {
   counselor?: number | "none";
   seat?: "seated" | "paused" | "none";
   late_only?: boolean;
+  /** Batches this user chases, or "none" for batches with no dues owner. */
+  dues_owner?: number | "none";
+}
+
+/** POST /course-batches/{id}/dues-owner/. */
+export interface DuesOwnerResult {
+  batch: number;
+  dues_owner: number | null;
+  dues_owner_name: string | null;
+}
+
+/** POST /enrollments/send-reminders/: the payment reminder email to many students. */
+export interface SendRemindersResult {
+  sent: number;
+  sent_to: { enrollment: number; name: string; to: string }[];
+  /** reason: "Nothing is left to pay", "No email address", "Not found", or the mail error. */
+  skipped: { enrollment: number; name: string; reason: string }[];
 }
 
 export interface DueInMonthRow extends DuesPerson {
@@ -333,10 +363,25 @@ export interface BatchProfitRow extends BatchProfitFigures {
   /** Closed batches only. */
   closed_at: string | null;
   at_close: BatchProfitFigures | null;
+  /** The course id. */
+  course: number;
+  /** Profit as a percent of collected, one decimal ("66.7"); null when nothing was collected. */
+  margin: string | null;
+}
+
+/** One course's batches added up. */
+export interface BatchProfitCourse extends BatchProfitFigures {
+  course: number;
+  course_name: string;
+  batches: number;
+  by_status: { upcoming: number; running: number; closed: number };
+  margin: string | null;
 }
 
 export interface BatchProfitReport {
   summary: BatchProfitFigures & { batches: number };
+  /** Per course, in name order. */
+  courses: BatchProfitCourse[];
   results: BatchProfitRow[];
   error?: string;
 }

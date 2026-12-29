@@ -3,7 +3,17 @@ import { toast } from "sonner";
 import { apiErrorMessage } from "@/lib/api";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { emailService } from "@/services/email.service";
-import type { AutoEmailSave, AutoEmailWords, EmailDesign, EmailTemplatePayload, EmailText } from "@/types/email";
+import type {
+  AutoEmailSave,
+  AutoEmailWords,
+  BulkEmailTargets,
+  EmailDesign,
+  EmailTemplatePayload,
+  EmailText,
+} from "@/types/email";
+
+const targetCount = (t: BulkEmailTargets) =>
+  (t.leads?.length ?? 0) + (t.students?.length ?? 0) + (t.enrollments?.length ?? 0);
 
 export function useEmailTemplates(enabled = true) {
   return useQuery({ queryKey: ["email-templates"], queryFn: emailService.templates, enabled });
@@ -57,13 +67,13 @@ export function useEmailPreview(subject: string, body: string, lead: number | nu
 }
 
 /** Who a bulk email would reach and what is blank, as it is written. */
-export function useBulkEmailCheck(leads: number[], subject: string, body: string, enabled = true) {
+export function useBulkEmailCheck(targets: BulkEmailTargets, subject: string, body: string, enabled = true) {
   const text = useDebouncedText(subject, body, 500);
   return useQuery({
-    queryKey: ["email-bulk-check", leads, text.subject, text.body],
-    queryFn: () => emailService.checkBulk({ leads, subject: text.subject, body: text.body }),
+    queryKey: ["email-bulk-check", targets, text.subject, text.body],
+    queryFn: () => emailService.checkBulk({ ...targets, subject: text.subject, body: text.body }),
     placeholderData: keepPreviousData,
-    enabled: enabled && leads.length > 0,
+    enabled: enabled && targetCount(targets) > 0,
   });
 }
 
@@ -87,11 +97,17 @@ export function useSendLeadEmail() {
 export function useSendBulkEmail() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: EmailText & { leads: number[] }) => emailService.sendBulk(body),
-    onSuccess: (data) => {
-      const skipped = data.skipped.length;
-      toast.success(`Email sent to ${data.sent} lead${data.sent === 1 ? "" : "s"}`, {
-        description: skipped ? `${skipped} without an email address left out` : undefined,
+    mutationFn: (body: EmailText & BulkEmailTargets) => emailService.sendBulk(body),
+    onSuccess: (data, v) => {
+      const noLead = data.skipped.filter((s) => s.student).length;
+      const noEmail = data.skipped.length - noLead;
+      const who = v.leads?.length && !v.students?.length && !v.enrollments?.length ? "lead" : "student";
+      const left = [
+        noEmail ? `${noEmail} without an email address` : "",
+        noLead ? `${noLead} with no lead` : "",
+      ].filter(Boolean);
+      toast.success(`Email sent to ${data.sent} ${who}${data.sent === 1 ? "" : "s"}`, {
+        description: left.length ? `${left.join(" and ")} left out` : undefined,
       });
       void qc.invalidateQueries({ queryKey: ["lead", "timeline"] });
       void qc.invalidateQueries({ queryKey: ["email-templates"] });

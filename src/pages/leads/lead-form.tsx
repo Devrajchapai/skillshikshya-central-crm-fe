@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronDown, Plus } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -50,7 +50,10 @@ import { leadsService } from "@/services/leads.service";
 import { blockNonPhoneInput, cleanPhoneInput } from "@/lib/phone";
 import { phoneMatchOf } from "@/lib/phone-match";
 import { cn } from "@/lib/utils";
+import { physicalCounsellingService } from "@/services/physical-counselling.service";
+import { PhysicalCounsellingDialog } from "@/pages/physical-counselling/counselling-dialog";
 import type { ApiPhoneMatch } from "@/types/leads-api";
+import type { CounsellingRemarksBody, CounsellingSession } from "@/types/physical-counselling";
 import { ExistingLeadButtons, PhoneMatchBox, useExistingLead } from "./components/phone-match";
 import {
   EMPTY_LEAD_FORM as EMPTY,
@@ -243,8 +246,14 @@ export default function LeadFormPage() {
   useShowLead(editing ? id : null);
 
   // Online counseling and the New lead dialog open this form filled in.
-  const { prefill, prefillLabels } = (useLocation().state as NewLeadState | null) ?? {};
+  const { prefill, prefillLabels, prefillRemarks } = (useLocation().state as NewLeadState | null) ?? {};
   const [form, setForm] = useState<FormState>(() => (editing ? EMPTY : { ...EMPTY, ...prefill }));
+  // Visited office on asks for the physical counselling remarks; they are saved
+  // once the lead is (that turns Visited office on), then "What's next?".
+  const [remarks, setRemarks] = useState<CounsellingRemarksBody | null>(editing ? null : (prefillRemarks ?? null));
+  const [askRemarks, setAskRemarks] = useState(false);
+  const [savingRemarks, setSavingRemarks] = useState(false);
+  const [counselled, setCounselled] = useState<{ session: CounsellingSession; target: number } | null>(null);
   const [seeded, setSeeded] = useState(!editing);
   // Name, username and phone are each optional, but one is needed.
   const [missingContact, setMissingContact] = useState(false);
@@ -492,7 +501,25 @@ export default function LeadFormPage() {
   const createLead = useCreateLead();
   const updateLead = useUpdateLead();
   const [addingToOtj, setAddingToOtj] = useState(false);
-  const saving = createLead.isPending || updateLead.isPending || addingToOtj;
+  const saving = createLead.isPending || updateLead.isPending || addingToOtj || savingRemarks;
+
+  const qc = useQueryClient();
+  /** Saves the remarks kept with Visited office on; the session, or null. */
+  async function saveRemarks(leadApiId: number): Promise<CounsellingSession | null> {
+    if (!remarks) return null;
+    setSavingRemarks(true);
+    try {
+      const session = await physicalCounsellingService.add(leadApiId, remarks);
+      toast.success("Physical counselling saved");
+      for (const key of ["physical-counselling", "lead", "leads"]) void qc.invalidateQueries({ queryKey: [key] });
+      return session;
+    } catch (e) {
+      toast.error(apiErrorMessage(e, "Lead saved, but not the counselling remarks"));
+      return null;
+    } finally {
+      setSavingRemarks(false);
+    }
+  }
 
   // OTJ: the lead can be put in a partner's OTJ batch here, unless it is in one already.
   const { can } = useRole();
@@ -533,7 +560,11 @@ export default function LeadFormPage() {
     typed: form,
     courses: pickedCourses,
     source: form.source ? Number(form.source) : null,
-    onDone: (leadId) => navigate(`/leads/${leadId}`),
+    onDone: async (leadId) => {
+      const session = await saveRemarks(leadId);
+      if (session) setCounselled({ session, target: leadId });
+      else navigate(`/leads/${leadId}`);
+    },
   });
 
   function save(allowDuplicatePhone = false) {
@@ -545,6 +576,8 @@ export default function LeadFormPage() {
     }
 
     const payload = leadPayloadOf(form);
+    // The remarks turn Visited office on themselves: an edit doesn't also change it.
+    if (editing && remarks) payload.visited_office = existing?.visitedOffice ?? false;
 
     const done = (targetId?: number | string) => navigate(targetId ? `/leads/${targetId}` : "/leads");
     // Additional courses live in the nested collection — sync them, then navigate.
@@ -563,7 +596,14 @@ export default function LeadFormPage() {
     };
     const syncThenDone = (leadApiId?: number, target?: number | string) => {
       if (leadApiId != null) {
-        void Promise.allSettled([syncAdditionalCourses(leadApiId), addToOtj(leadApiId)]).finally(() => done(target));
+        void Promise.allSettled([syncAdditionalCourses(leadApiId), addToOtj(leadApiId), saveRemarks(leadApiId)]).then(
+          ([, , counselling]) => {
+            const session = counselling.status === "fulfilled" ? counselling.value : null;
+            // "What's next?" for the session first; closing it goes on to the lead.
+            if (session) setCounselled({ session, target: leadApiId });
+            else done(target);
+          },
+        );
       } else done(target);
     };
 
@@ -630,9 +670,27 @@ export default function LeadFormPage() {
           <Switch
             id="lead-visited-office"
             checked={form.visited_office}
-            onCheckedChange={(on) => set("visited_office", on)}
+            onCheckedChange={(on) => {
+              // Back on for a lead that already visited: nothing new to note.
+              if (on && !(editing && existing?.visitedOffice)) {
+                setAskRemarks(true);
+                return;
+              }
+              set("visited_office", on);
+              setRemarks(null);
+            }}
           />
         </div>
+        {remarks && (
+          <p className="text-muted-foreground -mt-2 flex min-w-0 items-center gap-2 text-xs sm:col-span-2">
+            <span className="min-w-0 flex-1 truncate" title={remarks.remarks}>
+              Counselling remarks: {remarks.remarks}
+            </span>
+            <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setAskRemarks(true)}>
+              Edit
+            </Button>
+          </p>
+        )}
         <p className="text-muted-foreground -mb-1 text-xs sm:col-span-2">
           Give at least one of full name, username or phone. Everything marked{" "}
           <span className="font-medium">Optional</span> can be left empty.
@@ -983,6 +1041,25 @@ export default function LeadFormPage() {
           </Button>
         </div>
       </div>
+
+      <PhysicalCounsellingDialog
+        open={askRemarks}
+        draft={remarks}
+        onDraft={(body) => {
+          setRemarks(body);
+          set("visited_office", true);
+        }}
+        onClose={() => setAskRemarks(false)}
+      />
+      <PhysicalCounsellingDialog
+        open={!!counselled}
+        session={counselled?.session}
+        leadName={form.full_name.trim() || form.username.trim() || undefined}
+        onClose={() => {
+          if (counselled) navigate(`/leads/${counselled.target}`);
+          setCounselled(null);
+        }}
+      />
 
       <QuickCreateDialog
         open={createLookup !== null}

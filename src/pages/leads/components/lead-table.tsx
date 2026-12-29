@@ -2,7 +2,6 @@ import {
   Copy,
   GraduationCap,
   MessageCircle,
-  MoreHorizontal,
   NotebookPen,
   PencilLine,
   Phone,
@@ -12,26 +11,21 @@ import {
   Undo2,
   Wallet,
 } from "lucide-react";
-import { useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CopyText } from "@/components/copy-text";
 import { OriginBadge } from "@/components/origin-badge";
+import { MessageComposer } from "@/components/messages/message-composer";
+import { RowActions } from "@/components/row-actions";
 import { JoinBadge } from "@/components/join-badge";
 import { SourceIcon } from "@/components/source-icon";
 import { RowPresence } from "@/components/live/presence";
+import { CHANNEL_ICON, useOfferedChannels } from "@/hooks/use-lead-message-actions";
 import { useAssignLead, useBringBack } from "@/hooks/use-leads";
 import { useLeadStatuses } from "@/hooks/use-lead-config";
 import { useChangeLeadStatus } from "@/hooks/use-lead-status-change";
@@ -39,6 +33,7 @@ import { useCounselors } from "@/hooks/use-users";
 import { formatDate, formatDateTime, formatDue, formatPhone, formatTime, isDueToday, isOverdue, relativeToToday, timeAgo } from "@/lib/leads-format";
 import { phoneMatchesSearch, telHref, whatsappHref } from "@/lib/phone";
 import { cn } from "@/lib/utils";
+import { CHANNEL_LABEL, type MessageChannel } from "@/types/messages";
 import type { LeadListItem, LeadTab } from "@/types/leads";
 import type { ApiLeadAction } from "@/types/leads-api";
 import type { ActivityView } from "./activity-view";
@@ -203,7 +198,7 @@ function StatusPicker({
         aria-label="Status"
         style={tint(lead.statusColor)}
         className={cn(
-          "h-8 w-fit max-w-32 min-w-24 gap-1.5 rounded-full border-transparent px-3 text-xs font-medium shadow-none [&>span]:truncate",
+          "h-8 w-fit max-w-28 min-w-20 gap-1.5 rounded-full border-transparent px-3 text-xs font-medium shadow-none [&>span]:truncate",
           !tint(lead.statusColor) && "bg-muted text-muted-foreground",
           "[&_svg]:text-current [&_svg]:opacity-60",
         )}
@@ -251,7 +246,7 @@ function CounselorPicker({
       <SelectTrigger
         aria-label="Counselor"
         className={cn(
-          "hover:border-input hover:bg-background h-8 w-[7.5rem] border-transparent bg-transparent px-2 shadow-none dark:bg-transparent",
+          "hover:border-input hover:bg-background h-8 w-28 border-transparent bg-transparent px-2 shadow-none dark:bg-transparent [&>span]:truncate",
           current === UNASSIGNED && "text-muted-foreground",
         )}
       >
@@ -287,6 +282,44 @@ function NextFollowUp({ at, done }: { at?: string; done: boolean }) {
   );
 }
 
+/** Next batch tab: the batch the lead waits for (or its course, when not made yet) and when it starts. */
+function NextBatchCells({ lead }: { lead: LeadListItem }) {
+  const nb = lead.nextBatch;
+  const batch = nb?.course_batch_name;
+  return (
+    <>
+      <TableCell className="whitespace-normal">
+        {nb ? (
+          <div className="max-w-[12rem] min-w-[7rem]">
+            <p className="truncate text-sm" title={batch ?? undefined}>
+              {batch ?? <span className="text-muted-foreground italic">Not created yet</span>}
+            </p>
+            {nb.course_name && (
+              <p className="text-muted-foreground truncate text-xs" title={nb.course_name}>
+                {nb.course_name}
+              </p>
+            )}
+          </div>
+        ) : (
+          <span className="text-muted-foreground text-sm">—</span>
+        )}
+      </TableCell>
+      <TableCell>
+        {nb?.start_date ? (
+          <div title={nb.followup_at ? `Follow-up ${formatDateTime(nb.followup_at)}` : undefined}>
+            <p className="text-sm tabular-nums">{formatDate(nb.start_date)}</p>
+            {nb.followup_at && nb.followup_status === "pending" && (
+              <p className="text-muted-foreground text-xs tabular-nums">Call {formatDate(nb.followup_at)}</p>
+            )}
+          </div>
+        ) : (
+          <span className="text-muted-foreground text-sm">—</span>
+        )}
+      </TableCell>
+    </>
+  );
+}
+
 /**
  * A lead in Dead leads, Not interested or Interested in next batch: name,
  * source, contact, when it came in, and why it is dead or when it was moved.
@@ -297,6 +330,7 @@ function AsideRow({
   open,
   canBringBack,
   showActivity,
+  showBatch,
   search,
   onToggle,
   onOpen,
@@ -307,6 +341,8 @@ function AsideRow({
   open: boolean;
   canBringBack: boolean;
   showActivity: boolean;
+  /** Next batch tab: the Batch and Starts columns. */
+  showBatch: boolean;
   onToggle: (id: string) => void;
   onOpen: (id: string) => void;
 }) {
@@ -388,6 +424,7 @@ function AsideRow({
           </div>
         )}
       </TableCell>
+      {showBatch && <NextBatchCells lead={lead} />}
       <TableCell>
         <Arrived at={lead.createdAt} />
       </TableCell>
@@ -444,15 +481,21 @@ export function LeadTable({
   view,
   onView,
 }: Props) {
-  const navigate = useNavigate();
   const allSelected = leads.length > 0 && leads.every((l) => selected.has(l.id));
   // Off New and Responded until brought back.
   const aside = tab === "dead" || action?.kind === "not_interested" || action?.kind === "next_batch";
-  const columns = (aside ? 7 : 6) + (showActivity ? 1 : 0);
+  // Interested in next batch: which batch, and when it starts.
+  const showBatch = action?.kind === "next_batch";
+  const columns = (aside ? 7 : 6) + (showActivity ? 1 : 0) + (showBatch ? 2 : 0);
   const counselorsQ = useCounselors("", can.assign);
   const counselorOptions = useMemo(
     () => (counselorsQ.data?.results ?? []).map((u) => ({ value: String(u.id), label: u.name })),
     [counselorsQ.data],
+  );
+  // Send SMS / Send WhatsApp from a row's menu: one window for the table.
+  const channels = useOfferedChannels();
+  const [messaging, setMessaging] = useState<{ lead: { id: number; name: string }; channel: MessageChannel } | null>(
+    null,
   );
   const statusesQ = useLeadStatuses(can.edit);
   const statusOptions = useMemo(
@@ -475,21 +518,27 @@ export function LeadTable({
                 <TableHead>Name</TableHead>
                 <TableHead>Source</TableHead>
                 <TableHead>Contact</TableHead>
-                <TableHead>Arrived</TableHead>
+                {showBatch && (
+                  <>
+                    <TableHead>Batch</TableHead>
+                    <TableHead>Starts</TableHead>
+                  </>
+                )}
+                <TableHead className="w-24">Arrived</TableHead>
                 {showActivity && <TableHead>Last activity</TableHead>}
                 <TableHead>{tab === "dead" ? "Reason" : "Moved"}</TableHead>
               </>
             ) : (
               <>
                 <TableHead>Lead</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Counselor</TableHead>
+                <TableHead className="w-32">Status</TableHead>
+                <TableHead className="w-32">Counselor</TableHead>
                 {showActivity && (
                   <TableHead>
                     {tab === "responded" ? <LastActivityHead view={view} onView={onView} /> : "Last activity"}
                   </TableHead>
                 )}
-                <TableHead>{tab === "new" ? "Arrived" : "Next follow-up"}</TableHead>
+                <TableHead className={tab === "new" ? "w-24" : "w-28"}>{tab === "new" ? "Arrived" : "Next follow-up"}</TableHead>
               </>
             )}
             <TableHead className="w-0" />
@@ -514,6 +563,7 @@ export function LeadTable({
                 open={openId === lead.id}
                 canBringBack={can.edit}
                 showActivity={showActivity}
+                showBatch={showBatch}
                 search={search}
                 onToggle={onToggle}
                 onOpen={onOpen}
@@ -547,15 +597,19 @@ export function LeadTable({
                   />
                 </TableCell>
 
-                <TableCell className="whitespace-normal">
-                  <div className="max-w-[15rem] min-w-[9rem]">
+                <TableCell className="w-full whitespace-normal">
+                  <div className="max-w-[20rem] min-w-[9rem]">
                     {(lead.name || badged) && (
-                      <p className="text-base leading-6 font-semibold">
-                        {lead.name}
-                        {badged && (
-                          <OriginBadge origin={lead.origin} className={cn("align-[2px]", lead.name && "ml-1.5")} />
+                      <p className="flex min-w-0 items-center text-base leading-6 font-semibold">
+                        {lead.name && (
+                          <span className="truncate" title={lead.name}>
+                            {lead.name}
+                          </span>
                         )}
-                        <RowPresence leadId={lead.id} className="ml-1.5" />
+                        {badged && (
+                          <OriginBadge origin={lead.origin} className={cn("shrink-0", lead.name && "ml-1.5")} />
+                        )}
+                        <RowPresence leadId={lead.id} className="ml-1.5 shrink-0" />
                       </p>
                     )}
                     <div
@@ -601,7 +655,7 @@ export function LeadTable({
                     </div>
                     {found && <SecondaryFound phone={found} />}
                     {lead.primaryCourse && (
-                      <p className="mt-0.5 line-clamp-1 text-sm" title={[lead.primaryCourse, lead.campaign].filter(Boolean).join(" · ")}>
+                      <p className="mt-0.5 truncate text-sm" title={[lead.primaryCourse, lead.campaign].filter(Boolean).join(" · ")}>
                         {lead.primaryCourse}
                       </p>
                     )}
@@ -661,80 +715,101 @@ export function LeadTable({
                 </TableCell>
 
                 <TableCell onClick={(e) => e.stopPropagation()}>
-                  <div className="flex items-center justify-end gap-0.5">
-                    {phone && (
-                      <>
-                        <Button variant="ghost" size="icon" className="size-8" title="Call" asChild>
-                          <a href={telHref(phone)} aria-label="Call">
-                            <Phone />
-                          </a>
-                        </Button>
-                        <Button variant="ghost" size="icon" className="size-8" title="WhatsApp" asChild>
-                          <a href={whatsappHref(phone)} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp">
-                            <MessageCircle />
-                          </a>
-                        </Button>
-                      </>
-                    )}
-                    {can.logActivity && (
-                      <Button aria-keyshortcuts="C" size="sm" variant="outline" title="Log call" onClick={() => onAction("log_call", lead.id)}>
-                        <PhoneCall /> <span className="hidden 2xl:inline">Log call</span>
-                      </Button>
-                    )}
-                    {lead.isConverted
-                      ? can.pay && (
-                          <Button aria-keyshortcuts="P"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => onAction("payment", lead.id)}
-                          >
-                            <Wallet /> Record payment
-                          </Button>
-                        )
-                      : can.convert && (
-                          <Button aria-keyshortcuts="S"
-                            size="sm"
-                            variant="outline"
-                            className="border-brand-container/40 text-brand-container hover:text-brand-container"
-                            onClick={() => onAction("convert", lead.id)}
-                          >
-                            <GraduationCap /> Convert to student
-                          </Button>
-                        )}
-                    {(can.edit || can.delete) && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="size-8 rounded-full" aria-label="More">
-                            <MoreHorizontal />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-40">
-                          {can.edit && (
-                            <DropdownMenuItem onSelect={() => navigate(`/leads/${lead.id}/edit`)}>
-                              <PencilLine /> Edit
-                            </DropdownMenuItem>
-                          )}
-                          {can.edit && !lead.isConverted && (
-                            <DropdownMenuItem onSelect={() => onAction("mark_dead", lead.id)}>
-                              <Skull /> Move to Dead leads
-                            </DropdownMenuItem>
-                          )}
-                          {can.edit && can.delete && <DropdownMenuSeparator />}
-                          {can.delete && (
-                            <DropdownMenuItem variant="destructive" onSelect={() => onAction("delete", lead.id)}>
-                              <Trash2 /> Delete
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </div>
+                  <RowActions
+                    actions={[
+                      !!phone && {
+                        key: "call",
+                        label: "Call",
+                        icon: <Phone />,
+                        href: telHref(phone),
+                        inline: "always",
+                        iconOnly: true,
+                      },
+                      !!phone && {
+                        key: "whatsapp",
+                        label: "WhatsApp",
+                        icon: <MessageCircle />,
+                        href: whatsappHref(phone),
+                        external: true,
+                        inline: "medium",
+                        iconOnly: true,
+                      },
+                      can.logActivity && {
+                        key: "log",
+                        label: "Log call",
+                        icon: <PhoneCall />,
+                        onSelect: () => onAction("log_call", lead.id),
+                        shortcut: "C",
+                      },
+                      lead.isConverted
+                        ? can.pay && {
+                            key: "pay",
+                            label: "Record payment",
+                            icon: <Wallet />,
+                            onSelect: () => onAction("payment", lead.id),
+                            inline: "medium",
+                            shortcut: "P",
+                          }
+                        : can.convert && {
+                            key: "convert",
+                            label: "Convert to student",
+                            icon: <GraduationCap />,
+                            onSelect: () => onAction("convert", lead.id),
+                            inline: "medium",
+                            shortcut: "S",
+                            className: "border-brand-container/40 text-brand-container hover:text-brand-container",
+                          },
+                      ...(lead.apiId != null
+                        ? channels.map(({ channel, allowed }, i) => ({
+                            key: `send-${channel}`,
+                            label: `Send ${CHANNEL_LABEL[channel]}`,
+                            icon: CHANNEL_ICON[channel],
+                            disabled: !allowed,
+                            inline: "menu" as const,
+                            separator: i === 0,
+                            onSelect: () =>
+                              setMessaging({ lead: { id: lead.apiId as number, name: lead.fullName }, channel }),
+                          }))
+                        : []),
+                      can.edit && {
+                        key: "edit",
+                        label: "Edit",
+                        icon: <PencilLine />,
+                        href: `/leads/${lead.id}/edit`,
+                        inline: "menu",
+                        separator: true,
+                      },
+                      can.edit &&
+                        !lead.isConverted && {
+                          key: "dead",
+                          label: "Move to Dead leads",
+                          icon: <Skull />,
+                          onSelect: () => onAction("mark_dead", lead.id),
+                          inline: "menu",
+                        },
+                      can.delete && {
+                        key: "delete",
+                        label: "Delete",
+                        icon: <Trash2 />,
+                        onSelect: () => onAction("delete", lead.id),
+                        inline: "menu",
+                        destructive: true,
+                        separator: true,
+                      },
+                    ]}
+                  />
                 </TableCell>
               </TableRow>
             );
           })}
         </TableBody>
       </Table>
+      <MessageComposer
+        open={messaging != null}
+        channel={messaging?.channel ?? null}
+        lead={messaging?.lead}
+        onClose={() => setMessaging(null)}
+      />
     </div>
   );
 }

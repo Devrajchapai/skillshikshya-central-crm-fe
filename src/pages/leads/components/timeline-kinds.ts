@@ -9,6 +9,8 @@ import {
   Layers,
   MapPin,
   Mail,
+  MessageCircleMore,
+  MessageSquareText,
   Mic,
   MonitorSmartphone,
   PhoneCall,
@@ -18,8 +20,9 @@ import {
   UserRound,
   Wallet,
   Waypoints,
+  Zap,
 } from "lucide-react";
-import type { ApiTimelineKind } from "@/types/leads-api";
+import type { ApiTimelineItem, ApiTimelineKind } from "@/types/leads-api";
 
 export const ICONS: Record<ApiTimelineKind, React.ComponentType<{ className?: string }>> = {
   lead: UserRound,
@@ -40,7 +43,15 @@ export const ICONS: Record<ApiTimelineKind, React.ComponentType<{ className?: st
   training: Presentation,
   task: ListTodo,
   otj: Handshake,
+  message: MessageSquareText,
+  automation: Zap,
 };
+
+/** The item's icon: by kind, and WhatsApp's own for a WhatsApp message. */
+export function iconOf(i: Pick<ApiTimelineItem, "kind" | "channel">) {
+  if (i.kind === "message" && i.channel === "whatsapp") return MessageCircleMore;
+  return ICONS[i.kind];
+}
 
 export const TONES: Partial<Record<ApiTimelineKind, string>> = {
   enquiry: "bg-violet-500/10 text-violet-600",
@@ -57,4 +68,6 @@ export const TONES: Partial<Record<ApiTimelineKind, string>> = {
   training: "bg-emerald-500/10 text-emerald-600",
   task: "bg-violet-500/10 text-violet-600",
   otj: "bg-orange-500/10 text-orange-600",
+  message: "bg-green-500/10 text-green-600",
+  automation: "bg-yellow-500/15 text-yellow-700 dark:text-yellow-500",
 };

@@ -1,10 +1,12 @@
 import {
+  Armchair,
   Award,
   BookOpen,
   BookText,
   Building2,
   CalendarClock,
   CreditCard,
+  FileBadge,
   FileText,
   Funnel,
   GraduationCap,
@@ -38,10 +40,35 @@ export interface NavItem {
   /** When set, the item is hidden unless the user has this capability (or all of a list). */
   cap?: Capability | Capability[];
   staffOnly?: boolean;
+  /** Shown only to users who aren't admins (admins reach the page from Settings). */
+  nonStaffOnly?: boolean;
+  /** When set, the item is hidden unless the user has one of these Django rights (user_permissions). */
+  anyPerm?: string[];
   /** Pages under this link that have a link of their own, so this one is not shown as open there. */
   except?: string[];
   /** A count beside the link: "tasks" = my overdue and due-today tasks. */
   badge?: "tasks";
+}
+
+/** The four rights on certificate templates; any one opens the page. */
+export const CERTIFICATE_TEMPLATE_PERMS = [
+  "course.view_certificatetemplate",
+  "course.add_certificatetemplate",
+  "course.change_certificatetemplate",
+  "course.delete_certificatetemplate",
+];
+
+/** Whether a link shows for this user. */
+export function navItemVisible(
+  item: NavItem,
+  isStaff: boolean,
+  canAll: (cap: Capability | Capability[]) => boolean,
+  hasPerm: (codename: string) => boolean,
+) {
+  if (item.staffOnly && !isStaff) return false;
+  if (item.nonStaffOnly && isStaff) return false;
+  if (item.cap && !canAll(item.cap)) return false;
+  return !item.anyPerm || item.anyPerm.some(hasPerm);
 }
 
 export interface NavGroup {
@@ -61,6 +88,7 @@ export const navGroups: NavGroup[] = [
       { to: "/leads", label: "Leads", icon: UserRound, cap: "leads.view" },
       { to: "/ledger", label: "Ledger", icon: BookText, cap: "leads.view" },
       { to: "/follow-ups", label: "Follow-ups", icon: CalendarClock, cap: "followups.view" },
+      { to: "/physical-counselling", label: "Physical counselling", icon: Armchair, cap: "leads.view" },
       { to: "/online-counseling", label: "Online counseling", icon: Video, cap: "leads.view" },
       { to: "/calls", label: "Calls", icon: PhoneCall, cap: "calls.view" },
     ],
@@ -101,6 +129,13 @@ export const navGroups: NavGroup[] = [
       { to: "/users", label: "Users", icon: Users, cap: "users.manage" },
       { to: "/roles", label: "Roles & permissions", icon: ShieldCheck, cap: "users.manage", staffOnly: true },
       { to: "/settings", label: "Settings", icon: Settings, cap: "settings.view", staffOnly: true },
+      {
+        to: "/certificate-templates",
+        label: "Certificate templates",
+        icon: FileBadge,
+        nonStaffOnly: true,
+        anyPerm: CERTIFICATE_TEMPLATE_PERMS,
+      },
     ],
   },
 ];

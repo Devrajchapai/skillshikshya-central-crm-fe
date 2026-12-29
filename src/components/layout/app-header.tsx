@@ -4,6 +4,7 @@ import { useLocation } from "react-router-dom";
 import { Logo } from "@/components/layout/logo";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { LiveDot } from "@/components/live/live-dot";
+import { SendingChip } from "@/components/messages/message-host";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/auth";
 import { useRole } from "@/context/role";
@@ -79,6 +80,7 @@ export function AppHeader({ onMenuClick }: { onMenuClick: () => void }) {
         >
           {theme === "dark" ? <Sun /> : <Moon />}
         </Button>
+        <SendingChip />
         <LiveDot />
         <NotificationBell />
       </div>

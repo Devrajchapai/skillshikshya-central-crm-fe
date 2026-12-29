@@ -1,14 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ReasonDialog } from "@/components/reason-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useQueryClient } from "@tanstack/react-query";
 import { useBatchCloseCheck, useCloseBatch } from "@/hooks/use-batches";
+import { refetchTemplatesOnError } from "@/hooks/use-certificates";
 import { formatNPR } from "@/lib/leads-format";
 import type { BatchCloseCheck, CourseBatch } from "@/types";
+import { CompleteDialog } from "./complete-dialog";
 
 function Section({
   title,
@@ -137,7 +139,10 @@ function Checklist({ check }: { check: BatchCloseCheck }) {
   );
 }
 
-/** Close a batch: the checklist and a reason. Open items need Close anyway. */
+/**
+ * Close a batch: the checklist and a reason. Open items need Close anyway.
+ * Save only gives the certificates; Save and send emails them too.
+ */
 export function BatchCloseDialog({
   batch,
   open,
@@ -152,6 +157,7 @@ export function BatchCloseDialog({
 }) {
   const check = useBatchCloseCheck(batch.id, open);
   const close = useCloseBatch();
+  const qc = useQueryClient();
   const [closeAnyway, setCloseAnyway] = useState(false);
   const ready = check.data?.ready ?? false;
 
@@ -160,19 +166,24 @@ export function BatchCloseDialog({
   }, [open]);
 
   return (
-    <ReasonDialog
+    <CompleteDialog
       open={open}
       onClose={onClose}
       title={title}
       description={batch.name}
-      confirmLabel={title}
-      destructive
+      courseId={batch.course}
       pending={close.isPending}
       confirmDisabled={!check.data || check.isFetching || (!ready && !closeAnyway)}
-      onConfirm={(reason) =>
+      onConfirm={(reason, send, extras) =>
         close.mutate(
-          { id: batch.id, reason, closeAnyway: !ready && closeAnyway },
-          { onSuccess: onClose, onError: () => void check.refetch() },
+          { id: batch.id, reason, closeAnyway: !ready && closeAnyway, send, extras },
+          {
+            onSuccess: onClose,
+            onError: (e) => {
+              void check.refetch();
+              refetchTemplatesOnError(qc, e);
+            },
+          },
         )
       }
     >
@@ -195,6 +206,6 @@ export function BatchCloseDialog({
       ) : (
         <Skeleton className="h-48 w-full rounded-lg" />
       )}
-    </ReasonDialog>
+    </CompleteDialog>
   );
 }

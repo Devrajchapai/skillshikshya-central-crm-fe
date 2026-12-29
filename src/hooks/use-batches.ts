@@ -1,8 +1,11 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { apiErrorMessage } from "@/lib/api";
+import { completedToast } from "@/lib/certificates-toast";
 import { batchesService, courseBatchesService } from "@/services/batches.service";
 import { globalListsService } from "@/services/global-lists.service";
+import type { CertificateIssueExtras } from "@/types/certificates";
 import type {
   BatchCostPayload,
   BatchListParams,
@@ -186,16 +189,18 @@ export function useBatchMoney(id: number | null) {
 }
 
 /** Each batch money action replies with the new money; the list and reports refresh. */
-function useBatchMoneyAction<V>(
-  run: (vars: V) => Promise<BatchMoney>,
-  done: string,
+function useBatchMoneyAction<V, R extends BatchMoney = BatchMoney>(
+  run: (vars: V) => Promise<R>,
+  /** The toast, or a function that shows its own. */
+  done: string | ((reply: R, vars: V) => void),
   failed: string,
 ) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: run,
-    onSuccess: (money) => {
-      toast.success(done);
+    onSuccess: (money, vars) => {
+      if (typeof done === "string") toast.success(done);
+      else done(money, vars);
       if ("figures" in money) qc.setQueryData(["course-batches", "money", money.batch], money);
       // Closing changes the state of the students' Teams licences.
       for (const key of ["course-batches", "reports", "teams", "lead", "enrollments"]) {
@@ -224,13 +229,36 @@ export function useVoidBatchCost() {
   );
 }
 
+/** Close (mark complete) a batch. send: true Save and send, false Save only. */
 export function useCloseBatch() {
+  const navigate = useNavigate();
   return useBatchMoneyAction(
-    ({ id, reason, closeAnyway }: { id: number; reason: string; closeAnyway?: boolean }) =>
-      courseBatchesService.close(id, reason, closeAnyway),
-    "Batch closed",
+    ({
+      id,
+      reason,
+      closeAnyway,
+      send,
+      extras,
+    }: {
+      id: number;
+      reason: string;
+      closeAnyway?: boolean;
+      send?: boolean;
+      extras?: CertificateIssueExtras;
+    }) => courseBatchesService.close(id, reason, closeAnyway, send, extras),
+    (reply, { id }) =>
+      completedToast("Batch", reply.certificates, () => navigate(`/batches/${id}?tab=certificates`)),
     "Could not close the batch",
   );
+}
+
+/** Leads waiting for this batch (Interested in next batch). */
+export function useBatchInterested(id: number | null, enabled = true) {
+  return useQuery({
+    queryKey: ["course-batches", "interested", id],
+    queryFn: () => courseBatchesService.interested(id as number),
+    enabled: id != null && enabled,
+  });
 }
 
 export function useBatchCloseCheck(id: number | null, enabled = true) {

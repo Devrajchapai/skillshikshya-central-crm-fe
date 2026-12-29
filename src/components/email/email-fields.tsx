@@ -76,7 +76,8 @@ const OneLine = Extension.create({
 
 const GROUPS = ["Lead", "Counselor", "Me", "Other"];
 
-function VariableMenu({
+/** The "Insert variable" list: grouped, searchable, with each value (or a sample). */
+export function VariableMenu({
   variables,
   values,
   onPick,

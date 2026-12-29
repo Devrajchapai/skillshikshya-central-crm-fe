@@ -1,5 +1,5 @@
 import type { JoinType } from "@/types";
-import type { ApiLeadOrigin, ApiLeadOtj, ApiLeadParked } from "@/types/leads-api";
+import type { ApiLeadNextBatch, ApiLeadOrigin, ApiLeadOtj, ApiLeadParked } from "@/types/leads-api";
 
 /**
  * Lead-management domain types: the UI shape of a lead (camelCase, resolved
@@ -352,6 +352,8 @@ export interface LeadListItem {
   /** OTJ leads: the newest partner and OTJ batch. */
   otjPartnerName?: string;
   otjBatchName?: string;
+  /** Interested in next batch: the batch they wait for (Next batch tab). */
+  nextBatch?: ApiLeadNextBatch;
 
   /** Numeric backend id when from the API. */
   apiId?: number;

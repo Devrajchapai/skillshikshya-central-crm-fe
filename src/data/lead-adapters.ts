@@ -207,6 +207,7 @@ export function adaptApiLeadToListItem(api: ApiLead): LeadListItem {
     joinType: api.join_type,
     otjPartnerName: api.otj?.[0]?.partner_name,
     otjBatchName: api.otj?.[0]?.otj_batch_name,
+    nextBatch: api.next_batch ?? undefined,
   };
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { navGroupsFor } from "@/components/layout/nav";
+import { navGroupsFor, navItemVisible } from "@/components/layout/nav";
 import { useAuth } from "@/context/auth";
 import { useRole } from "@/context/role";
 import { useWorkspace } from "@/context/workspace";
@@ -75,7 +75,7 @@ function submitForm(target: EventTarget | null): boolean {
  */
 export function KeyboardShortcuts() {
   const { pathname } = useLocation();
-  const { user } = useAuth();
+  const { user, hasPerm } = useAuth();
   const { canAll } = useRole();
   const { isB2B } = useWorkspace();
   const [palette, setPalette] = useState(false);
@@ -88,8 +88,8 @@ export function KeyboardShortcuts() {
     () =>
       navGroupsFor(isB2B)
         .flatMap((g) => g.items)
-        .filter((item) => (!item.staffOnly || !!user?.is_staff) && (!item.cap || canAll(item.cap))),
-    [user, canAll, isB2B],
+        .filter((item) => navItemVisible(item, !!user?.is_staff, canAll, hasPerm)),
+    [user, canAll, hasPerm, isB2B],
   );
 
   const pickRow = useCallback((next: HTMLTableRowElement | null) => {

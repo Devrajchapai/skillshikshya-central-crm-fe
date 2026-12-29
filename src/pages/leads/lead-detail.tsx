@@ -53,6 +53,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LeadPresence } from "@/components/live/presence";
 import { useShowLead } from "@/lib/live/presence";
 import { useBringBack, useDeleteLead, useLead } from "@/hooks/use-leads";
+import { useLeadMessageActions } from "@/hooks/use-lead-message-actions";
 import { EnquiriesPanel } from "@/pages/leads/components/enquiries-panel";
 import { EnrollmentsPanel, LeadPaymentsPanel } from "@/pages/leads/components/enrollments-panel";
 import {
@@ -68,12 +69,14 @@ import {
 } from "@/lib/leads-format";
 import { CompleteFollowUpDialog } from "@/pages/follow-ups/complete-follow-up-dialog";
 import { FollowUpOwnerButton } from "@/pages/follow-ups/follow-up-owner-button";
+import { LeadFollowUps } from "@/pages/follow-ups/lead-follow-ups";
 import { telHref, whatsappHref } from "@/lib/phone";
 import { PARKED_LABEL } from "@/lib/lead-parked";
 import { cn } from "@/lib/utils";
 import type { Activity, LeadCustomData } from "@/types/leads";
 import { LeadTimeline } from "./components/lead-timeline";
 import { LeadTasks } from "@/components/tasks/lead-tasks";
+import { CounsellingSessionsPanel } from "@/pages/physical-counselling/sessions-panel";
 import { SheetRows } from "./components/sheet-rows";
 import { CallRecordingPlayer } from "./components/voice-notes";
 import { EditCallDialog } from "./components/edit-call-dialog";
@@ -263,6 +266,8 @@ export default function LeadDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const deleteLead = useDeleteLead();
   const [completing, setCompleting] = useState(false);
+  // Send SMS / Send WhatsApp through the CRM (the WhatsApp icon opens the user's own app).
+  const messages = useLeadMessageActions(lead?.apiId != null ? { id: lead.apiId, name: lead.fullName } : null);
 
   if (isLoading) {
     return (
@@ -403,6 +408,18 @@ export default function LeadDetailPage() {
               </Button>
             )}
             {can("email.send") && lead.email && lead.apiId != null && <SendSyllabusButton leadId={lead.apiId} />}
+            {messages.actions.map((a) => (
+              <Button
+                key={a.key}
+                variant="outline"
+                disabled={a.disabled}
+                title={a.disabled ? `You don't have the right to ${a.label.toLowerCase()}` : undefined}
+                onClick={a.onSelect}
+              >
+                {a.icon} {a.label}
+              </Button>
+            ))}
+            {messages.dialog}
             {can("leads.log_activity") && (
               <>
                 <Button aria-keyshortcuts="C" variant="outline" onClick={() => setAction("log_call")}>
@@ -641,6 +658,15 @@ export default function LeadDetailPage() {
 
                 {lead.apiId != null && <LeadTasks leadId={lead.apiId} leadName={lead.name} />}
 
+                {lead.apiId != null && (
+                  <CounsellingSessionsPanel
+                    leadId={lead.apiId}
+                    leadName={lead.name || lead.fullName}
+                    visited={lead.visitedOffice}
+                    converted={lead.isConverted}
+                  />
+                )}
+
                 <Section title="Notes">
                   <LeadNotes lead={lead} heading={false} />
                 </Section>
@@ -673,29 +699,8 @@ export default function LeadDetailPage() {
                   </Button>
                 )}
               </div>
-              {lead.followUps.length > 0 ? (
-                <ul className="divide-border divide-y">
-                  {lead.followUps.map((f) => (
-                    <li key={f.id} className="flex items-center justify-between gap-4 py-3">
-                      <div>
-                        <p className="text-sm font-medium">{f.purpose}</p>
-                        <p className="text-muted-foreground text-xs">
-                          {formatDue(f.dueAt)} · {f.assignedTo}
-                        </p>
-                      </div>
-                      <span
-                        className={cn(
-                          "rounded-full px-2.5 py-0.5 text-xs font-medium",
-                          f.status === "overdue"
-                            ? "bg-destructive/10 text-destructive"
-                            : "bg-brand-fixed-dim/20 text-brand-container",
-                        )}
-                      >
-                        {f.status}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+              {lead.apiId != null ? (
+                <LeadFollowUps leadApiId={lead.apiId} leadName={lead.fullName} />
               ) : (
                 <p className="text-muted-foreground py-8 text-center text-sm">No follow-ups scheduled.</p>
               )}

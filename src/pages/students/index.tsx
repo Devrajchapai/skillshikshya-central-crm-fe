@@ -1,14 +1,11 @@
-import { Download, Eye, GraduationCap, MoreHorizontal, Pencil, Plus, Search, Trash2, Wallet } from "lucide-react";
+import { Download, Eye, GraduationCap, MessageCircle, Pencil, Phone, Plus, Search, Trash2, Wallet } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { RowActions } from "@/components/row-actions";
+import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
+import { BulkEmailButton } from "@/components/bulk-email-button";
+import { BulkMessageButtons } from "@/components/messages/message-buttons";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -22,9 +19,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAuth } from "@/context/auth";
 import { useRole } from "@/context/role";
+import { useSendableChannels } from "@/hooks/use-messages";
 import { useStudents } from "@/hooks/use-students";
+import { useTicks } from "@/hooks/use-ticks";
+import { fetchUpTo } from "@/lib/fetch-up-to";
 import { apiErrorMessage } from "@/lib/api";
 import { formatDate, formatPhone, initialsOf } from "@/lib/leads-format";
+import { telHref, whatsappHref } from "@/lib/phone";
 import { studentsService } from "@/services/students.service";
 import type { ApiStudent, ApiStudentStatus } from "@/types/leads-api";
 import { PaymentDialog } from "../leads/components/enrollment-dialogs";
@@ -54,6 +55,9 @@ export default function StudentsPage() {
   const canEdit = hasPerm("student.change_student");
   const canPay = useRole().can("payment.record");
   const canDelete = hasPerm("student.delete_student");
+  // Ticks show for anyone who can email or message the ticked students.
+  const canMessage = useSendableChannels().length > 0;
+  const canEmail = useRole().can("email.send") || canMessage;
   const [deleting, setDeleting] = useState<ApiStudent | null>(null);
   const [paying, setPaying] = useState<{ lead: number; name: string } | null>(null);
   const [editId, setEditId] = useState<number | null>(null);
@@ -82,7 +86,34 @@ export default function StudentsPage() {
   );
 
   const { data, isLoading } = useStudents(params);
-  const rows = data?.results ?? [];
+  const rows = useMemo(() => data?.results ?? [], [data]);
+  const count = data?.count ?? 0;
+
+  // Ticks clear when the filter or page changes; "Select all" takes what the filter shows, up to 200.
+  const ticks = useTicks<number>(params);
+  const [fetched, setFetched] = useState<ApiStudent[]>([]);
+  const [selectingAll, setSelectingAll] = useState(false);
+  const people = useMemo(() => {
+    const byId = new Map([...fetched, ...rows].map((r) => [r.id, r]));
+    return ticks.ids.flatMap((id) => {
+      const st = byId.get(id);
+      return st?.lead != null ? [{ id: st.lead, name: st.full_name, email: st.email }] : [];
+    });
+  }, [fetched, rows, ticks.ids]);
+  const cols = canEmail ? 7 : 6;
+
+  async function selectAll() {
+    setSelectingAll(true);
+    try {
+      const all = await fetchUpTo((p, size) => studentsService.list({ ...params, page: p, page_size: size }));
+      setFetched(all);
+      ticks.setMany(all.map((r) => r.id), true);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not tick every student"));
+    } finally {
+      setSelectingAll(false);
+    }
+  }
 
   async function handleExport() {
     setExporting(true);
@@ -157,33 +188,48 @@ export default function StudentsPage() {
         <Table>
           <TableHeader>
             <TableRow>
+              {canEmail && (
+                <TableHead className="w-10 pl-4">
+                  <TickAllBox ticks={ticks} ids={rows.map((r) => r.id)} label="Tick all students on this page" />
+                </TableHead>
+              )}
               <TableHead>Student</TableHead>
               <TableHead>Student ID</TableHead>
               <TableHead>Phone</TableHead>
               <TableHead>Enrolled</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="w-20 pr-4 text-right">Actions</TableHead>
+              <TableHead className="pr-4 text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading &&
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={6}>
+                  <TableCell colSpan={cols}>
                     <Skeleton className="h-6 w-full" />
                   </TableCell>
                 </TableRow>
               ))}
             {!isLoading && rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="py-12 text-center">
+                <TableCell colSpan={cols} className="py-12 text-center">
                   <GraduationCap className="text-muted-foreground mx-auto size-6" />
                   <p className="mt-2 text-sm font-semibold">No students yet</p>
                 </TableCell>
               </TableRow>
             )}
             {rows.map((s) => (
-              <TableRow key={s.id} className="cursor-pointer" onClick={() => setDetailId(s.id)}>
+              <TableRow
+                key={s.id}
+                className="cursor-pointer"
+                data-state={ticks.has(s.id) ? "selected" : undefined}
+                onClick={() => setDetailId(s.id)}
+              >
+                {canEmail && (
+                  <TableCell className="pl-4" onClick={(e) => e.stopPropagation()}>
+                    <TickBox ticks={ticks} id={s.id} label={`Tick ${s.full_name}`} />
+                  </TableCell>
+                )}
                 <TableCell>
                   <div className="flex items-center gap-3">
                     <span className="bg-brand-fixed-dim/30 text-brand-container flex size-9 items-center justify-center rounded-full text-xs font-bold">
@@ -205,37 +251,48 @@ export default function StudentsPage() {
                     {s.status}
                   </span>
                 </TableCell>
-                <TableCell className="pr-4 text-right" onClick={(e) => e.stopPropagation()}>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button size="icon" variant="ghost" className="size-8" aria-label={`Actions for ${s.full_name}`}>
-                        <MoreHorizontal />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-48">
-                      <DropdownMenuItem onSelect={() => setDetailId(s.id)}>
-                        <Eye className="size-4" /> View
-                      </DropdownMenuItem>
-                      {canEdit && (
-                        <DropdownMenuItem onSelect={() => setEditId(s.id)}>
-                          <Pencil className="size-4" /> Edit
-                        </DropdownMenuItem>
-                      )}
-                      {canPay && s.lead != null && (
-                        <DropdownMenuItem onSelect={() => setPaying({ lead: s.lead!, name: s.full_name })}>
-                          <Wallet className="size-4" /> Record payment
-                        </DropdownMenuItem>
-                      )}
-                      {canDelete && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(s)}>
-                            <Trash2 className="size-4" /> Delete
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                <TableCell className="pr-4" onClick={(e) => e.stopPropagation()}>
+                  <RowActions
+                    menuLabel={`Actions for ${s.full_name}`}
+                    actions={[
+                      !!s.phone && {
+                        key: "call",
+                        label: "Call",
+                        icon: <Phone />,
+                        href: telHref(s.phone),
+                        inline: "always",
+                        iconOnly: true,
+                      },
+                      !!s.phone && {
+                        key: "whatsapp",
+                        label: "WhatsApp",
+                        icon: <MessageCircle />,
+                        href: whatsappHref(s.phone),
+                        external: true,
+                        inline: "medium",
+                        iconOnly: true,
+                      },
+                      canPay &&
+                        s.lead != null && {
+                          key: "pay",
+                          label: "Record payment",
+                          icon: <Wallet />,
+                          onSelect: () => setPaying({ lead: s.lead!, name: s.full_name }),
+                          inline: "medium",
+                        },
+                      { key: "view", label: "View", icon: <Eye />, onSelect: () => setDetailId(s.id), inline: "menu", separator: true },
+                      canEdit && { key: "edit", label: "Edit", icon: <Pencil />, onSelect: () => setEditId(s.id), inline: "menu" },
+                      canDelete && {
+                        key: "delete",
+                        label: "Delete",
+                        icon: <Trash2 />,
+                        onSelect: () => setDeleting(s),
+                        inline: "menu",
+                        destructive: true,
+                        separator: true,
+                      },
+                    ]}
+                  />
                 </TableCell>
               </TableRow>
             ))}
@@ -253,6 +310,18 @@ export default function StudentsPage() {
           }}
         />
       </div>
+
+      <BulkBar
+        ticks={ticks}
+        selectAll={
+          count > rows.length
+            ? { label: `Select all ${Math.min(count, ticks.limit)} matching`, onSelect: () => void selectAll(), loading: selectingAll }
+            : undefined
+        }
+      >
+        <BulkEmailButton target="students" ids={ticks.ids} people={people} onSent={ticks.clear} />
+        <BulkMessageButtons target="students" ids={ticks.ids} onSent={ticks.clear} />
+      </BulkBar>
 
       <StudentFormDialog open={formOpen} onClose={() => setFormOpen(false)} />
       <EditStudentDialog studentId={editId} onClose={() => setEditId(null)} />

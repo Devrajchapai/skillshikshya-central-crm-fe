@@ -262,6 +262,9 @@ export type CourseBatchMode = "physical" | "online";
 export interface CourseBatch {
   id: number;
   name: string;
+  /** Who chases this batch's dues; set with POST …/dues-owner/ (read-only on PATCH). */
+  dues_owner?: number | null;
+  dues_owner_name?: string | null;
   /** Auto-generated on the backend, e.g. `PY-2026-001`. Read-only. */
   coursebatch_id: string;
   /** The number the team gives the batch (unique within its course). */

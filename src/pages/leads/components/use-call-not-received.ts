@@ -1,40 +1,45 @@
-import { useAuth } from "@/context/auth";
-import { useLeadStatuses } from "@/hooks/use-lead-config";
-import { useAddCall } from "@/hooks/use-leads";
-import { followUpIso } from "@/lib/leads-format";
-import { dayFromNow, tomorrowLabel } from "@/lib/quick-times";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { apiErrorMessage } from "@/lib/api";
+import { tomorrowLabel } from "@/lib/quick-times";
+import { leadsService } from "@/services/leads.service";
 
 /**
  * One tap: an outbound call nobody picked up, with a follow-up for tomorrow
- * (Sunday when tomorrow is a Saturday). Its outcome is the Call not received
- * status, which the lead takes too. `record` resolves true once it is saved.
+ * (Sunday when tomorrow is a Saturday). The backend logs it and never changes
+ * the lead's status. `record` resolves true once it is saved.
  */
-export function useCallNotReceived(lead: { apiId?: number; primaryPhone?: string | null } | null, enabled = true) {
-  const { user } = useAuth();
-  const add = useAddCall(lead?.apiId, `Recorded, follow-up for ${tomorrowLabel() === "Sunday" ? "Sunday" : "tomorrow"}`);
-  const statusesQ = useLeadStatuses(enabled);
-  const status = statusesQ.data?.results.find(
-    (s) => s.is_active && s.name.trim().toLowerCase() === "call not received",
-  );
+export function useCallNotReceived(lead: { apiId?: number; primaryPhone?: string | null } | null) {
+  const qc = useQueryClient();
+  const add = useMutation({
+    mutationFn: (body: { call_timestamp?: string; phone_number?: string }) =>
+      leadsService.callNotReceived(lead?.apiId as number, body),
+    onSuccess: () => {
+      toast.success(`Recorded, follow-up for ${tomorrowLabel() === "Sunday" ? "Sunday" : "tomorrow"}`);
+      void qc.invalidateQueries({ queryKey: ["lead"] });
+      void qc.invalidateQueries({ queryKey: ["leads"] });
+      void qc.invalidateQueries({ queryKey: ["calls"] });
+      void qc.invalidateQueries({ queryKey: ["followups"] });
+    },
+    onError: (e) => {
+      toast.error(apiErrorMessage(e, "Could not record the call"));
+      // Someone else may have become the counselor: the next try asks again.
+      void qc.invalidateQueries({ queryKey: ["lead"] });
+      void qc.invalidateQueries({ queryKey: ["leads"] });
+    },
+  });
 
   /** `at`: when the call was (ISO); now when left out. */
   async function record(at?: string): Promise<boolean> {
     if (lead?.apiId == null) return false;
     try {
       await add.mutateAsync({
-        call_timestamp: at ?? new Date().toISOString(),
-        caller: user?.id ?? null,
-        direction: "outbound",
-        outcome: "Call not received",
-        status: status?.id ?? null,
-        duration_seconds: 0,
-        notes: "Call not received",
-        next_followup_at: followUpIso(dayFromNow(1), ""),
-        phone_number: lead.primaryPhone ?? null,
+        ...(at && { call_timestamp: at }),
+        ...(lead.primaryPhone && { phone_number: lead.primaryPhone }),
       });
       return true;
     } catch {
-      return false; // the hook shows the error
+      return false; // onError shows the error
     }
   }
 

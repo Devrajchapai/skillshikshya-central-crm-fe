@@ -51,7 +51,7 @@ import {
 } from "@/hooks/use-email";
 import { apiErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { EmailTemplate } from "@/types/email";
+import type { BulkEmailTargets, EmailTemplate } from "@/types/email";
 
 export interface ComposeLead {
   id: number;
@@ -213,13 +213,31 @@ function SaveTemplate({
   );
 }
 
-function Composer({ leads, onClose, onSent }: { leads: ComposeLead[]; onClose: () => void; onSent?: () => void }) {
+function Composer({
+  leads,
+  bulk,
+  noun = "lead",
+  onClose,
+  onSent,
+}: {
+  leads: ComposeLead[];
+  bulk?: BulkEmailTargets;
+  noun?: string;
+  onClose: () => void;
+  onSent?: () => void;
+}) {
   const navigate = useNavigate();
   const { can } = useRole();
-  const single = leads.length === 1;
+  // Picked from a list of students or enrollments: always the bulk email, even for one.
+  const single = !bulk && leads.length === 1;
   const lead = leads[0];
   const withEmail = useMemo(() => leads.filter((l) => l.email), [leads]);
   const ids = useMemo(() => leads.map((l) => l.id), [leads]);
+  const targets = useMemo<BulkEmailTargets>(() => bulk ?? { leads: ids }, [bulk, ids]);
+  const picked = bulk
+    ? (bulk.leads?.length ?? 0) + (bulk.students?.length ?? 0) + (bulk.enrollments?.length ?? 0)
+    : leads.length;
+  const plural = (n: number) => `${noun}${n === 1 ? "" : "s"}`;
 
   const [text, setText] = useState<EmailValue>(EMPTY);
   const [baseline, setBaseline] = useState<EmailValue>(EMPTY);
@@ -238,7 +256,7 @@ function Composer({ leads, onClose, onSent }: { leads: ComposeLead[]; onClose: (
   const template = templates.find((t) => t.id === templateId);
   const previewLead = single ? lead : (withEmail[previewAt] ?? lead);
   const preview = useEmailPreview(text.subject, text.body, previewLead?.id ?? null);
-  const check = useBulkEmailCheck(ids, text.subject, text.body, !single);
+  const check = useBulkEmailCheck(targets, text.subject, text.body, !single);
   const sendOne = useSendLeadEmail();
   const sendMany = useSendBulkEmail();
   const sending = sendOne.isPending || sendMany.isPending;
@@ -246,13 +264,13 @@ function Composer({ leads, onClose, onSent }: { leads: ComposeLead[]; onClose: (
   const written = text.subject.trim() !== "" || text.body !== "";
   const dirty = written && (text.subject !== baseline.subject || text.body !== baseline.body);
   const unknown = preview.data?.unknown ?? [];
-  const reach = single ? 1 : (check.data?.sending ?? withEmail.length);
+  const reach = single ? 1 : (check.data?.sending ?? (bulk ? picked : withEmail.length));
   const address = single ? (choices.length > 0 ? to : lead.email || to.trim()) : "";
   const canSend =
     text.subject.trim() !== "" &&
     text.body !== "" &&
     unknown.length === 0 &&
-    (single ? isEmail(address) : reach > 0) &&
+    (single ? isEmail(address) : reach > 0 && (!bulk || check.data != null)) &&
     !sending;
 
   function guard(then: () => void) {
@@ -282,12 +300,16 @@ function Composer({ leads, onClose, onSent }: { leads: ComposeLead[]; onClose: (
       },
       onError: (e: unknown) => toast.error(apiErrorMessage(e, "Could not send the email")),
     };
-    const sendTo = choices.length > 0 ? (to === lead.email ? undefined : to) : lead.email ? undefined : to.trim();
-    if (single) sendOne.mutate({ leadId: lead.id, ...body, to: sendTo }, done);
-    else sendMany.mutate({ leads: ids, ...body }, done);
+    if (single) {
+      const sendTo = choices.length > 0 ? (to === lead.email ? undefined : to) : lead.email ? undefined : to.trim();
+      sendOne.mutate({ leadId: lead.id, ...body, to: sendTo }, done);
+    } else sendMany.mutate({ ...targets, ...body }, done);
   }
 
-  const noEmail = check.data?.no_email ?? leads.filter((l) => !l.email).map((l) => ({ id: l.id, name: l.name }));
+  // From a list of students the rows may not carry emails: wait for the check instead of guessing.
+  const noEmail =
+    check.data?.no_email ?? (bulk ? [] : leads.filter((l) => !l.email).map((l) => ({ id: l.id, name: l.name })));
+  const noLead = check.data?.no_lead ?? [];
   const missing = single
     ? (preview.data?.missing ?? []).map((m) => m.label)
     : (check.data?.missing ?? []).map((m) => `${m.label} (${m.leads})`);
@@ -307,7 +329,7 @@ function Composer({ leads, onClose, onSent }: { leads: ComposeLead[]; onClose: (
         >
           <DialogHeader className="border-b px-6 py-4">
             <DialogTitle className="truncate">
-              {single ? `Email ${lead.name}` : `Email ${leads.length} leads`}
+              {single ? `Email ${lead.name}` : `Email ${picked} ${plural(picked)}`}
             </DialogTitle>
             <DialogDescription className="sr-only">Write an email</DialogDescription>
           </DialogHeader>
@@ -374,8 +396,28 @@ function Composer({ leads, onClose, onSent }: { leads: ComposeLead[]; onClose: (
                 ) : (
                   <span className="flex min-w-0 flex-wrap items-center gap-x-2">
                     <span>
-                      {reach} lead{reach === 1 ? "" : "s"}
+                      {reach} {plural(reach)}
                     </span>
+                    {noLead.length > 0 && (
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button type="button" className="text-amber-600 underline-offset-2 hover:underline">
+                            {noLead.length === 1
+                              ? "1 student has no lead and won't get it"
+                              : `${noLead.length} students have no lead and won't get it`}
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent portal={false} className="max-h-64 w-64 overflow-y-auto p-3 text-sm">
+                          <ul className="space-y-1">
+                            {noLead.map((l) => (
+                              <li key={l.id} className="truncate">
+                                {l.name}
+                              </li>
+                            ))}
+                          </ul>
+                        </PopoverContent>
+                      </Popover>
+                    )}
                     {noEmail.length > 0 && (
                       <Popover>
                         <PopoverTrigger asChild>
@@ -426,7 +468,7 @@ function Composer({ leads, onClose, onSent }: { leads: ComposeLead[]; onClose: (
                   {missing.length > 0 && (
                     <p className="flex items-start gap-1.5 text-amber-700 dark:text-amber-500">
                       <AlertTriangle className="mt-px size-3.5 shrink-0" />
-                      {single ? "Blank for this lead" : "Blank for some leads"}: {missing.join(", ")}
+                      {single ? "Blank for this lead" : `Blank for some ${noun}s`}: {missing.join(", ")}
                     </p>
                   )}
                   {unknown.length > 0 && (
@@ -567,12 +609,19 @@ function Composer({ leads, onClose, onSent }: { leads: ComposeLead[]; onClose: (
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Send this email to {reach} lead{reach === 1 ? "" : "s"}?
+              Send this email to {reach} {plural(reach)}?
             </AlertDialogTitle>
-            <AlertDialogDescription className={cn(noEmail.length === 0 && "sr-only")}>
-              {noEmail.length > 0
-                ? `${noEmail.length} without an email address ${noEmail.length === 1 ? "is" : "are"} left out.`
-                : "Each lead gets their own copy."}
+            <AlertDialogDescription className={cn(noEmail.length + noLead.length === 0 && "sr-only")}>
+              {noEmail.length + noLead.length > 0
+                ? [
+                    noEmail.length > 0 &&
+                      `${noEmail.length} without an email address ${noEmail.length === 1 ? "is" : "are"} left out.`,
+                    noLead.length > 0 &&
+                      `${noLead.length} ${noLead.length === 1 ? "student has" : "students have"} no lead and won't get it.`,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")
+                : `Each ${noun} gets their own copy.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -597,14 +646,28 @@ function Composer({ leads, onClose, onSent }: { leads: ComposeLead[]; onClose: (
 export function EmailComposer({
   open,
   leads,
+  bulk,
+  noun,
   onClose,
   onSent,
 }: {
   open: boolean;
+  /** The people, for the preview and the names; their `id` is the lead id. */
   leads: ComposeLead[];
+  /**
+   * Send to these students / enrollments / leads instead of `leads`' ids,
+   * always as a bulk email (one ticked row is one email). `leads` then only
+   * feeds the preview, so a student with no lead can be left out of it.
+   */
+  bulk?: BulkEmailTargets;
+  /** What the people are called in the window: "lead" (default) or "student". */
+  noun?: string;
   onClose: () => void;
   onSent?: () => void;
 }) {
-  if (!open || leads.length === 0) return null;
-  return <Composer leads={leads} onClose={onClose} onSent={onSent} />;
+  const count = bulk
+    ? (bulk.leads?.length ?? 0) + (bulk.students?.length ?? 0) + (bulk.enrollments?.length ?? 0)
+    : leads.length;
+  if (!open || count === 0) return null;
+  return <Composer leads={leads} bulk={bulk} noun={noun} onClose={onClose} onSent={onSent} />;
 }

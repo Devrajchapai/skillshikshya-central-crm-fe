@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useBatchStudents, useCourseBatches } from "@/hooks/use-batches";
 import { useCertificates, useGiveCertificates } from "@/hooks/use-certificates";
 import { useRole } from "@/context/role";
+import { batchRunning, IssueExtrasFields, useIssueExtras } from "./issue-extras";
 import { IssueButtons, IssueDateField, issueReady, useIssueDate } from "./issue-options";
 
 /** Pick a batch, tick its students, and give each a certificate: saved only, or saved and emailed. */
@@ -22,6 +23,7 @@ export function GiveCertificatesDialog({
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const issue = useIssueDate();
   const { reset } = issue;
+  const extras = useIssueExtras(open);
   const canEarly = useRole().can("certificates.issue_early");
   const id = batchId ? Number(batchId) : null;
 
@@ -43,7 +45,8 @@ export function GiveCertificatesDialog({
     value: String(b.id),
     label: b.course_name && !b.name.includes(b.course_name) ? `${b.name} · ${b.course_name}` : b.name,
   }));
-  const batchStart = (batches.data?.results ?? []).find((b) => b.id === id)?.start_date ?? null;
+  const batch = (batches.data?.results ?? []).find((b) => b.id === id) ?? null;
+  const batchStart = batch?.start_date ?? null;
   const has = useMemo(() => new Set((existing.data?.results ?? []).map((c) => c.enrollment)), [existing.data]);
   const seated = students.data?.seated ?? [];
   const free = seated.filter((s) => !has.has(s.enrollment));
@@ -81,6 +84,7 @@ export function GiveCertificatesDialog({
           </div>
 
           <IssueDateField issue={issue} batchStart={batchStart} />
+
 
           {id != null && (
             <div className="grid gap-2">
@@ -138,6 +142,10 @@ export function GiveCertificatesDialog({
               )}
             </div>
           )}
+
+          {id != null && (
+            <IssueExtrasFields extras={extras} open={open} courseId={batch?.course ?? null} running={batchRunning(batch)} />
+          )}
         </div>
 
         <IssueButtons
@@ -154,6 +162,7 @@ export function GiveCertificatesDialog({
                 completedOn: issue.day,
                 earlyReason: issue.earlyReason || undefined,
                 send,
+                ...extras.extras,
               },
               { onSuccess: () => onOpenChange(false) },
             )

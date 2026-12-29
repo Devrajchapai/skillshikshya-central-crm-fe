@@ -1,11 +1,16 @@
 import { api } from "@/lib/api";
+import { issueExtrasBody } from "@/lib/certificate-extras";
 import type { Paginated } from "@/types";
 import type { CourseBatch } from "@/types";
+import type { CertificatesGiven } from "@/types/course-batches";
 import type {
   Certificate,
+  CertificateIssueExtras,
   CertificateListParams,
   CertificateSettings,
   CertificateSettingsForm,
+  ChatNoticeOptions,
+  ChatTrigger,
   GiveCertificatesOptions,
   GiveCertificatesResult,
 } from "@/types/certificates";
@@ -65,13 +70,32 @@ export const certificatesService = {
     return data;
   },
 
-  async give(courseBatch: number, enrollments: number[], { completedOn, earlyReason, send }: GiveCertificatesOptions) {
+  async give(
+    courseBatch: number,
+    enrollments: number[],
+    { completedOn, earlyReason, send, ...extras }: GiveCertificatesOptions,
+  ) {
     const { data } = await api.post<GiveCertificatesResult>("/certificates/give/", {
       course_batch: courseBatch,
       enrollments,
       send,
       ...(completedOn ? { completed_on: completedOn } : {}),
       ...(earlyReason ? { early_reason: earlyReason } : {}),
+      ...issueExtrasBody(extras),
+    });
+    return data;
+  },
+
+  /** The Chat notices to offer when giving, and whether this user can choose them. */
+  async chatNotices() {
+    const { data } = await api.get<ChatNoticeOptions>("/certificates/chat-notices/");
+    return data;
+  },
+
+  /** Change the notices still on; only send matters after a certificate is given. */
+  async setChatNotices(id: number, chatTriggers: ChatTrigger[]) {
+    const { data } = await api.patch<Certificate>(`/certificates/${id}/chat-notices/`, {
+      chat_triggers: chatTriggers,
     });
     return data;
   },
@@ -86,8 +110,18 @@ export const certificatesService = {
     return data;
   },
 
-  async completeShift(batchId: number, shiftId: number, reason: string) {
-    const { data } = await api.post<CourseBatch>(`/course-batches/${batchId}/shifts/${shiftId}/complete/`, { reason });
+  /** send: true Save and send, false Save only, left out the automatic Certificate email. */
+  async completeShift(
+    batchId: number,
+    shiftId: number,
+    reason: string,
+    send?: boolean,
+    extras?: CertificateIssueExtras,
+  ) {
+    const { data } = await api.post<CourseBatch & { certificates?: CertificatesGiven }>(
+      `/course-batches/${batchId}/shifts/${shiftId}/complete/`,
+      { reason, ...(send === undefined ? {} : { send }), ...issueExtrasBody(extras) },
+    );
     return data;
   },
 

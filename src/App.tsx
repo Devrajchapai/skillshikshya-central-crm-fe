@@ -7,6 +7,7 @@ import AgentsPage from "@/pages/agents";
 import BatchProfitPage from "@/pages/batch-profit";
 import CallsPage from "@/pages/calls";
 import OnlineCounselingPage from "@/pages/online-counseling";
+import PhysicalCounsellingPage from "@/pages/physical-counselling";
 import EnquiriesReportPage from "@/pages/enquiries";
 import BatchesPage from "@/pages/batches";
 import BatchDetailPage from "@/pages/batches/batch-detail";
@@ -42,6 +43,7 @@ import CertificateCheckPage from "@/pages/certificate-check";
 import FeesPage from "@/pages/fees";
 import RolesPage from "@/pages/roles";
 import SettingsPage from "@/pages/settings";
+import CertificateTemplatesPage from "@/pages/certificates/templates";
 import StudentsPage from "@/pages/students";
 import TeamsPage from "@/pages/teams";
 import UsersPage from "@/pages/users";
@@ -96,6 +98,7 @@ export default function App() {
           <Route path="/teams" element={<RequireCaps caps="teams.view"><TeamsPage /></RequireCaps>} />
           <Route path="/reports" element={<RequireCaps caps={["reports.view", "leads.view"]}><ReportsPage /></RequireCaps>} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/certificate-templates" element={<CertificateTemplatesPage />} />
 
           {/* Existing API-wired modules */}
           <Route path="/courses" element={<RequireCaps caps="courses.view"><CoursesPage /></RequireCaps>} />
@@ -113,6 +116,7 @@ export default function App() {
           <Route path="/users" element={<UsersPage />} />
           <Route path="/roles" element={<RequireCaps caps="roles.view"><RolesPage /></RequireCaps>} />
           <Route path="/calls" element={<RequireCaps caps="calls.view"><CallsPage /></RequireCaps>} />
+          <Route path="/physical-counselling" element={<RequireCaps caps="leads.view"><PhysicalCounsellingPage /></RequireCaps>} />
           <Route path="/online-counseling" element={<RequireCaps caps="leads.view"><OnlineCounselingPage /></RequireCaps>} />
           <Route path="/call-minutes" element={<RequireCaps caps="minutes.view"><CallMinutesPage /></RequireCaps>} />
           <Route path="*" element={<NotFoundPage />} />

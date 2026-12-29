@@ -1,7 +1,8 @@
+import { useRef } from "react";
 import { useAuth } from "@/context/auth";
 import { pickableActions, useLeadActions } from "@/hooks/use-lead-actions";
 import { useAddCall } from "@/hooks/use-leads";
-import type { ApiLeadAction } from "@/types/leads-api";
+import type { ApiLeadAction, ApiNextBatchBody } from "@/types/leads-api";
 
 /**
  * One tap: the lead takes an action and moves to its tab on Leads. It is
@@ -14,13 +15,22 @@ export function useMarkAction(
 ) {
   const { user } = useAuth();
   const actionsQ = useLeadActions(enabled);
-  const add = useAddCall(lead?.apiId, (payload) => `Moved to ${payload.outcome}`);
+  const message = useRef<string | undefined>(undefined);
+  const add = useAddCall(lead?.apiId, (payload) => message.current ?? `Moved to ${payload.outcome}`);
   const actions = pickableActions(actionsQ.data, { canMove, converted: lead?.isConverted }).filter(
     (a) => a.show_on_leads && a.kind !== "enrolled",
   );
 
-  async function mark(action: ApiLeadAction): Promise<boolean> {
+  /**
+   * `nextBatch`: with the Interested in next batch action, the batch they wait
+   * for, and the toast to show. `onError` gets the error too (the hook toasts it).
+   */
+  async function mark(
+    action: ApiLeadAction,
+    { nextBatch, savedMessage, onError }: { nextBatch?: ApiNextBatchBody; savedMessage?: string; onError?: (e: unknown) => void } = {},
+  ): Promise<boolean> {
     if (lead?.apiId == null) return false;
+    message.current = savedMessage;
     try {
       await add.mutateAsync({
         call_timestamp: new Date().toISOString(),
@@ -31,9 +41,11 @@ export function useMarkAction(
         duration_seconds: 0,
         notes: action.name,
         phone_number: lead.primaryPhone ?? null,
+        ...(nextBatch && { next_batch: nextBatch }),
       });
       return true;
-    } catch {
+    } catch (e) {
+      onError?.(e);
       return false; // the hook shows the error
     }
   }

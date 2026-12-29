@@ -1,6 +1,7 @@
 import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MultiFilterSelect } from "@/components/ui/multi-filter-select";
 import {
   Select,
   SelectContent,
@@ -9,49 +10,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { JOIN_TYPES } from "@/lib/join-type";
+import { DEFAULT_FILTERS, type LeadFilterState } from "@/lib/lead-filter-state";
 import { ORIGIN_OPTIONS } from "@/lib/lead-origin";
 import { cn } from "@/lib/utils";
 
-export interface LeadFilterState {
-  search: string;
-  status: string;
-  source: string;
-  course: string;
-  assignedTo: string;
-  priority: string;
-  /** Where the lead came from ("all" = anywhere) — maps to `?origin=`. */
-  origin: string;
-  /** Enrollment status ("all" = any) — maps to `?enrollment_status=`. */
-  enrollment: string;
-  overdueOnly: boolean;
-  /** Exact created day, `YYYY-MM-DD` ("" = unset) — maps to `?created_date=`. */
-  createdDate: string;
-  /** Created on or after, `YYYY-MM-DD` ("" = unset) — maps to `?from_date=`. */
-  dateFrom: string;
-  /** Created on or before, `YYYY-MM-DD` ("" = unset) — maps to `?to_date=`. */
-  dateTo: string;
-  /** Joins as normal, jrp or otj ("all" = any) — maps to `?join_type=`. */
-  joinType: string;
-  /** An OTJ partner's leads ("all" = any) — maps to `?otj_partner=`. */
-  otjPartner: string;
-}
-
-export const DEFAULT_FILTERS: LeadFilterState = {
-  search: "",
-  status: "all",
-  source: "all",
-  course: "all",
-  assignedTo: "all",
-  priority: "all",
-  origin: "all",
-  enrollment: "all",
-  overdueOnly: false,
-  createdDate: "",
-  dateFrom: "",
-  dateTo: "",
-  joinType: "all",
-  otjPartner: "all",
-};
+export type { LeadFilterState } from "@/lib/lead-filter-state";
 
 export interface FilterOption {
   value: string;
@@ -66,6 +29,8 @@ export interface LeadFilterOptions {
   priorities: FilterOption[];
   /** OTJ partners, for the partner filter (empty without the OTJ right). */
   otjPartners?: FilterOption[];
+  /** The course filter's server search hits (else `courses`). */
+  courseHits?: FilterOption[];
 }
 
 // Students (a confirmed enrollment) are on the Students page, not in the lead
@@ -81,13 +46,22 @@ interface Props {
   options: LeadFilterOptions;
   /** The list's sort control, shown at the end of the first row. */
   sort?: React.ReactNode;
+  /** Course search on the server (`/api/courses/?search=`): options.courses then holds the hits. */
+  onCourseSearch?: (search: string) => void;
+  coursesLoading?: boolean;
+  /** id → name for picked courses that are not in the current search page. */
+  courseLabels?: Record<string, string>;
+  /** Filters for the open tab only (the Next batch tab's batch and start dates), after the others. */
+  extra?: React.ReactNode;
 }
 
 /** How many filters (search aside) differ from the defaults. */
 function activeFilterCount(v: LeadFilterState): number {
-  return (Object.keys(DEFAULT_FILTERS) as (keyof LeadFilterState)[]).filter(
-    (k) => k !== "search" && v[k] !== DEFAULT_FILTERS[k],
-  ).length;
+  return (Object.keys(DEFAULT_FILTERS) as (keyof LeadFilterState)[]).filter((k) => {
+    if (k === "search") return false;
+    const cur = v[k];
+    return Array.isArray(cur) ? cur.length > 0 : cur !== DEFAULT_FILTERS[k];
+  }).length;
 }
 
 export function FilterSelect({
@@ -198,7 +172,16 @@ function FilterToggle({
  * Search and the date filters on top, every other filter below. Both rows
  * wrap onto more lines, so nothing scrolls sideways.
  */
-export function LeadFilters({ value, onChange, options, sort }: Props) {
+export function LeadFilters({
+  value,
+  onChange,
+  options,
+  sort,
+  onCourseSearch,
+  coursesLoading,
+  courseLabels,
+  extra,
+}: Props) {
   const set = <K extends keyof LeadFilterState>(key: K, v: LeadFilterState[K]) =>
     onChange({ ...value, [key]: v });
   const activeCount = activeFilterCount(value);
@@ -222,19 +205,30 @@ export function LeadFilters({ value, onChange, options, sort }: Props) {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <FilterSelect label="Status" value={value.status} onChange={(v) => set("status", v)} allLabel="All statuses" options={options.statuses} />
-        <FilterSelect label="Enrollment" value={value.enrollment} onChange={(v) => set("enrollment", v)} allLabel="All enrollments" options={ENROLLMENT_STATUSES} />
-        <FilterSelect label="Origin" value={value.origin} onChange={(v) => set("origin", v)} allLabel="All origins" options={ORIGIN_OPTIONS} />
-        <FilterSelect label="Source" value={value.source} onChange={(v) => set("source", v)} allLabel="All sources" options={options.sources} />
-        <FilterSelect label="Course" value={value.course} onChange={(v) => set("course", v)} allLabel="All courses" options={options.courses} />
-        <FilterSelect
+        <MultiFilterSelect label="Status" values={value.status} onChange={(v) => set("status", v)} allLabel="All statuses" options={options.statuses} blank />
+        <MultiFilterSelect label="Enrollment" values={value.enrollment} onChange={(v) => set("enrollment", v)} allLabel="All enrollments" options={ENROLLMENT_STATUSES} />
+        <MultiFilterSelect label="Origin" values={value.origin} onChange={(v) => set("origin", v)} allLabel="All origins" options={ORIGIN_OPTIONS} />
+        <MultiFilterSelect label="Source" values={value.source} onChange={(v) => set("source", v)} allLabel="All sources" options={options.sources} blank />
+        <MultiFilterSelect
+          label="Course"
+          values={value.course}
+          onChange={(v) => set("course", v)}
+          allLabel="All courses"
+          options={options.courseHits ?? options.courses}
+          blank
+          onSearchChange={onCourseSearch}
+          loading={coursesLoading}
+          selectedLabels={courseLabels}
+        />
+        <MultiFilterSelect
           label="Assigned to"
-          value={value.assignedTo}
+          values={value.assignedTo}
           onChange={(v) => set("assignedTo", v)}
           allLabel="All counselors"
           options={options.counselors}
+          blank
         />
-        <FilterSelect label="Priority" value={value.priority} onChange={(v) => set("priority", v)} allLabel="All priorities" options={options.priorities} />
+        <MultiFilterSelect label="Priority" values={value.priority} onChange={(v) => set("priority", v)} allLabel="All priorities" options={options.priorities} blank />
         <FilterToggle active={value.overdueOnly} onClick={() => set("overdueOnly", !value.overdueOnly)}>
           Overdue
         </FilterToggle>
@@ -243,15 +237,13 @@ export function LeadFilters({ value, onChange, options, sort }: Props) {
           {JOIN_TYPES.map((j) => (
             <FilterToggle
               key={j.value}
-              active={value.joinType === j.value}
-              onClick={() =>
-                onChange({
-                  ...value,
-                  joinType: value.joinType === j.value ? "all" : j.value,
-                  // A partner is only for OTJ leads.
-                  otjPartner: j.value === "otj" && value.joinType !== "otj" ? value.otjPartner : "all",
-                })
-              }
+              active={value.joinType.includes(j.value)}
+              onClick={() => {
+                const on = value.joinType.includes(j.value);
+                const joinType = on ? value.joinType.filter((x) => x !== j.value) : [...value.joinType, j.value];
+                // A partner is only for OTJ leads.
+                onChange({ ...value, joinType, otjPartner: joinType.includes("otj") ? value.otjPartner : "all" });
+              }}
             >
               {j.label}
             </FilterToggle>
@@ -261,11 +253,18 @@ export function LeadFilters({ value, onChange, options, sort }: Props) {
           <FilterSelect
             label="OTJ partner"
             value={value.otjPartner}
-            onChange={(v) => onChange({ ...value, otjPartner: v, joinType: v === "all" ? value.joinType : "otj" })}
+            onChange={(v) =>
+              onChange({
+                ...value,
+                otjPartner: v,
+                joinType: v === "all" || value.joinType.includes("otj") ? value.joinType : [...value.joinType, "otj"],
+              })
+            }
             allLabel="All partners"
             options={options.otjPartners}
           />
         )}
+        {extra}
         {activeCount > 0 && (
           <Button
             variant="ghost"

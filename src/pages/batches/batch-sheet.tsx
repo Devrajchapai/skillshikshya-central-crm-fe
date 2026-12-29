@@ -1,7 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Download, MoreHorizontal, PhoneCall, Receipt, Search, Shuffle } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Download, MoreHorizontal, PhoneCall, Receipt, Repeat, Search, Shuffle } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { BulkEmailButton } from "@/components/bulk-email-button";
+import { BulkMessageButtons } from "@/components/messages/message-buttons";
+import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
 import { Chip } from "@/components/chips";
 import { JoinBadge, RepeatBadge } from "@/components/join-badge";
 import { Badge } from "@/components/ui/badge";
@@ -16,14 +20,18 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRole } from "@/context/role";
 import { useBatchSheet, useBatchStudents } from "@/hooks/use-batches";
+import { useSendableChannels } from "@/hooks/use-messages";
+import { type Ticks, useTicks } from "@/hooks/use-ticks";
 import { saveCsv } from "@/lib/download";
 import { formatDate, formatNPR, formatPhone } from "@/lib/leads-format";
 import { telHref } from "@/lib/phone";
+import { canSit } from "@/lib/seats";
 import { cn } from "@/lib/utils";
 import { leadsService } from "@/services/leads.service";
 import { ChangeDialog } from "@/pages/leads/components/change-dialog";
 import { PaymentDialog } from "@/pages/leads/components/enrollment-dialogs";
 import { LogCallDialog } from "@/pages/leads/components/log-call-dialog";
+import { RepeatDialog } from "@/pages/leads/components/repeat-dialog";
 import type { BatchSheetRow, BatchStudentRow, CourseBatch, SheetPaidStatus } from "@/types";
 
 const STATUS_STYLE: Record<SheetPaidStatus, { pill: string; bar: string }> = {
@@ -89,6 +97,33 @@ function RowChangeDialog({ row, onClose }: { row: BatchSheetRow | null; onClose:
 }
 
 /**
+ * Loads the enrollment that holds the seat (a repeat row's first enrollment),
+ * then asks Repeat in another batch of the same course.
+ */
+function RowRepeatDialog({
+  target,
+  onClose,
+}: {
+  target: { lead: number; enrollment: number; name: string } | null;
+  onClose: () => void;
+}) {
+  const q = useQuery({
+    queryKey: ["lead", "enrollment", target?.lead, target?.enrollment],
+    queryFn: () => leadsService.enrollment(target!.lead, target!.enrollment),
+    enabled: target != null,
+  });
+  const loaded = target != null && q.data?.id === target.enrollment ? q.data : null;
+  const blocked = loaded != null && !canSit(loaded);
+  useEffect(() => {
+    if (!blocked || !target) return;
+    toast.error(`${target.name} can't repeat: only a confirmed, active or completed enrollment can.`);
+    onClose();
+  }, [blocked, target, onClose]);
+  if (!target || !loaded || blocked) return null;
+  return <RepeatDialog leadId={target.lead} enrollment={loaded} open onClose={onClose} />;
+}
+
+/**
  * The batch as the team's batch sheet: a row per student with the fee, the
  * discounts, what is paid and left, the paid status, address, how they study
  * and the newest call note. Students from another batch are listed apart
@@ -103,6 +138,7 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
   const [calling, setCalling] = useState<BatchSheetRow | null>(null);
   const [paying, setPaying] = useState<{ lead: number; enrollment: number } | null>(null);
   const [changing, setChanging] = useState<BatchSheetRow | null>(null);
+  const [repeating, setRepeating] = useState<{ lead: number; enrollment: number; name: string } | null>(null);
   const money = !!sheet?.sees_money;
   const shifts = (batch.shifts?.length ?? 0) > 1;
   const studentsQ = useBatchStudents(batch.id);
@@ -117,7 +153,23 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
   const actions: RowActions = {
     pay: can("payment.record") && money ? (lead, enrollment) => setPaying({ lead, enrollment }) : undefined,
     change: can("enrollment.manage") ? setChanging : undefined,
+    repeat: can("enrollment.manage")
+      ? (r, home) => setRepeating({ lead: r.lead, enrollment: home, name: r.name })
+      : undefined,
   };
+  // Ticked rows (by enrollment) for the bulk bar; they clear when the filters change.
+  const canMessage = useSendableChannels().length > 0;
+  const canEmail = can("email.send") || canMessage;
+  const ticks = useTicks<number>({ status, owing, search });
+  const people = useMemo(() => {
+    const byEnrollment = new Map(
+      [...(sheet?.students ?? []), ...(sheet?.repeat ?? []), ...(sheet?.paused ?? [])].map((r) => [r.enrollment, r]),
+    );
+    return ticks.ids.flatMap((id) => {
+      const r = byEnrollment.get(id);
+      return r ? [{ id: r.lead, name: r.name, email: r.email }] : [];
+    });
+  }, [sheet, ticks.ids]);
 
   const keep = useMemo(() => {
     const wanted = search.trim().toLowerCase();
@@ -146,6 +198,12 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
   const byStatus = sheet.totals.by_status;
   const count = sheet.totals.count;
   const label = batch.batch_number ? `Batch ${batch.batch_number}` : (batch.code ?? batch.name);
+  const shownIds = [...students, ...extraGroups.flatMap((g) => groups[g]), ...paused].map((r) => r.enrollment);
+  const tick = canEmail ? ticks : undefined;
+
+  function closeRepeat() {
+    setRepeating(null);
+  }
 
   function download() {
     const head = ["S.N", "Name", "Phone", "Email"];
@@ -169,21 +227,22 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
 
   return (
     <div className="space-y-5">
-      <div className={cn("grid gap-3", money ? "sm:grid-cols-3" : "sm:grid-cols-1")}>
-        <Tile label="Students" value={String(count)} />
-        {money && <Tile label="Total paid" value={`NPR ${npr(sheet.totals.paid)}`} />}
+      <div className="bg-card flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border px-4 py-2.5">
+        <Figure label="Students" value={String(count)} />
+        {money && <Figure label="Paid" value={`NPR ${npr(sheet.totals.paid)}`} />}
         {money && (
-          <Tile
-            label="Total remaining"
+          <Figure
+            label="Remaining"
             value={`NPR ${npr(sheet.totals.left)}`}
             tone={Number(sheet.totals.left ?? 0) > 0 ? "due" : undefined}
           />
         )}
-      </div>
-
-      {money && byStatus && count > 0 && (
-        <div className="space-y-2">
-          <div className="flex h-2.5 overflow-hidden rounded-full">
+        {money && byStatus && count > 0 && (
+          <div
+            className="flex h-2 min-w-32 flex-1 overflow-hidden rounded-full"
+            role="img"
+            aria-label={sheet.paid_statuses.map((s) => `${s.label}: ${byStatus[s.value] ?? 0}`).join(", ")}
+          >
             {sheet.paid_statuses.map((s) =>
               byStatus[s.value] ? (
                 <div
@@ -195,8 +254,8 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
               ) : null,
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -230,6 +289,13 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
             </Chip>
           </div>
         )}
+        {/* Ticks every row shown in every table below (Students, Batch repeat, Paused…); each header box ticks one table. */}
+        {tick && shownIds.length > 0 && (
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+            <TickAllBox ticks={tick} ids={shownIds} label="Tick everyone in every table" />
+            Select all <span className="text-muted-foreground font-normal">({shownIds.length})</span>
+          </label>
+        )}
       </div>
 
       {extraGroups.length > 0 && (
@@ -244,6 +310,7 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
         money={money}
         shifts={shifts}
         onCall={setCalling}
+        ticks={tick}
         totals
       />
 
@@ -259,6 +326,7 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
             money={money}
             shifts={shifts}
             onCall={setCalling}
+            ticks={tick}
             totals={g !== "otj"}
           />
         </section>
@@ -271,10 +339,11 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
           <SheetTable
             rows={paused}
             info={info}
-            actions={actions}
+            actions={{ ...actions, repeat: undefined }}
             money={money}
             shifts={shifts}
             onCall={setCalling}
+            ticks={tick}
           />
         </section>
       )}
@@ -328,6 +397,20 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
         </section>
       )}
 
+      {canEmail && (
+        <BulkBar
+          ticks={ticks}
+          selectAll={
+            ticks.size < shownIds.length
+              ? { label: `Select all ${Math.min(shownIds.length, ticks.limit)} shown`, onSelect: () => ticks.setMany(shownIds, true) }
+              : undefined
+          }
+        >
+          <BulkEmailButton target="enrollments" ids={ticks.ids} people={people} onSent={ticks.clear} />
+          <BulkMessageButtons target="enrollments" ids={ticks.ids} onSent={ticks.clear} />
+        </BulkBar>
+      )}
+
       <PaymentDialog
         open={paying != null}
         onClose={() => setPaying(null)}
@@ -335,6 +418,7 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
         enrollmentApiId={paying?.enrollment}
       />
       <RowChangeDialog row={changing} onClose={() => setChanging(null)} />
+      <RowRepeatDialog target={repeating} onClose={closeRepeat} />
 
       <LogCallDialog
         open={calling != null}
@@ -348,12 +432,13 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
   );
 }
 
-function Tile({ label, value, tone }: { label: string; value: string; tone?: "due" }) {
+/** One figure in the summary strip: "Paid NPR 30,000". */
+function Figure({ label, value, tone }: { label: string; value: string; tone?: "due" }) {
   return (
-    <div className="bg-card rounded-xl border px-5 py-4">
-      <p className="text-muted-foreground text-sm">{label}</p>
-      <p className={cn("mt-1 text-2xl font-semibold", tone === "due" && "text-amber-600")}>{value}</p>
-    </div>
+    <p className="flex items-baseline gap-1.5 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <span className={cn("font-semibold tabular-nums", tone === "due" && "text-amber-600")}>{value}</span>
+    </p>
   );
 }
 
@@ -361,6 +446,8 @@ interface RowActions {
   /** Record payment on the enrollment that holds the fee. */
   pay?: (lead: number, enrollment: number) => void;
   change?: (row: BatchSheetRow) => void;
+  /** Repeat in another batch; `home` is the enrollment that holds the seat. */
+  repeat?: (row: BatchSheetRow, home: number) => void;
 }
 
 function SheetTable({
@@ -370,6 +457,7 @@ function SheetTable({
   money,
   shifts,
   onCall,
+  ticks,
   totals = false,
 }: {
   rows: BatchSheetRow[];
@@ -379,6 +467,8 @@ function SheetTable({
   /** The batch runs several shifts: each student's shows. */
   shifts: boolean;
   onCall: (row: BatchSheetRow) => void;
+  /** Row checkboxes for the bulk bar (by enrollment); the header box ticks this section. */
+  ticks?: Ticks<number>;
   totals?: boolean;
 }) {
   if (rows.length === 0) {
@@ -388,6 +478,7 @@ function SheetTable({
       </div>
     );
   }
+  const hasActions = !!(actions.pay || actions.change || actions.repeat);
   const th = "bg-muted/70 text-muted-foreground px-3 py-2.5 text-left text-xs font-semibold whitespace-nowrap";
   const td = "px-3 py-2.5 align-top";
   return (
@@ -395,6 +486,11 @@ function SheetTable({
       <table className="w-full min-w-[72rem] border-collapse text-sm">
         <thead className="sticky top-0 z-10">
           <tr className="border-b">
+            {ticks && (
+              <th className={cn(th, "w-10")}>
+                <TickAllBox ticks={ticks} ids={rows.map((r) => r.enrollment)} label="Tick everyone in this table" />
+              </th>
+            )}
             <th className={cn(th, "w-10 text-center")}>S.N</th>
             <th className={th}>Name</th>
             <th className={th}>Phone</th>
@@ -413,7 +509,7 @@ function SheetTable({
             <th className={th}>Online / Office</th>
             <th className={cn(th, "min-w-[16rem]")}>Feedback</th>
             <th className={th}>Last updated</th>
-            {(actions.pay || actions.change) && <th className={th} aria-label="Actions" />}
+            {hasActions && <th className={th} aria-label="Actions" />}
           </tr>
         </thead>
         <tbody>
@@ -424,7 +520,16 @@ function SheetTable({
             const m = moneyOf(r, it);
             const home = it?.home_enrollment ?? r.enrollment;
             return (
-            <tr key={r.enrollment} className="hover:bg-muted/40 border-b last:border-b-0">
+            <tr
+              key={r.enrollment}
+              className="hover:bg-muted/40 data-[state=selected]:bg-muted border-b last:border-b-0"
+              data-state={ticks?.has(r.enrollment) ? "selected" : undefined}
+            >
+              {ticks && (
+                <td className={td}>
+                  <TickBox ticks={ticks} id={r.enrollment} label={`Tick ${r.name}`} />
+                </td>
+              )}
               <td className={cn(td, "text-muted-foreground text-center")}>{i + 1}</td>
               <td className={cn(td, "min-w-[11rem]")}>
                 <Link to={`/enrollments/${r.enrollment}`} className="font-medium hover:underline">
@@ -520,7 +625,7 @@ function SheetTable({
                 {r.note_at ? formatDate(r.note_at) : "—"}
                 {r.note_by && <div className="text-xs">{r.note_by}</div>}
               </td>
-              {(actions.pay || actions.change) && (
+              {hasActions && (
                 <td className={cn(td, "whitespace-nowrap")}>
                   <div className="flex items-center justify-end gap-1">
                     {actions.pay && !isOtj && m.left > 0 && (
@@ -533,7 +638,7 @@ function SheetTable({
                         <Receipt /> Record payment
                       </Button>
                     )}
-                    {actions.change && (
+                    {(actions.change || (actions.repeat && !isOtj)) && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button size="icon" variant="ghost" className="size-7" aria-label={`Actions for ${r.name}`}>
@@ -541,9 +646,16 @@ function SheetTable({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-52">
-                          <DropdownMenuItem onSelect={() => actions.change?.(r)}>
-                            <Shuffle className="size-4" /> Change batch or course
-                          </DropdownMenuItem>
+                          {actions.change && (
+                            <DropdownMenuItem onSelect={() => actions.change?.(r)}>
+                              <Shuffle className="size-4" /> Change batch or course
+                            </DropdownMenuItem>
+                          )}
+                          {actions.repeat && !isOtj && (
+                            <DropdownMenuItem onSelect={() => actions.repeat?.(r, home)}>
+                              <Repeat className="size-4" /> Repeat this batch
+                            </DropdownMenuItem>
+                          )}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     )}
@@ -557,6 +669,7 @@ function SheetTable({
         {totals && money && rows.length > 1 && (
           <tfoot>
             <tr className="bg-muted/50 border-t font-semibold">
+              {ticks && <td className={td} />}
               <td className={td} />
               <td className={td} colSpan={3}>
                 Total
@@ -564,7 +677,7 @@ function SheetTable({
               <td className={td} colSpan={3} />
               <td className={cn(td, "text-right")}>{npr(sum(rows, info, "paid"))}</td>
               <td className={cn(td, "text-right")}>{npr(sum(rows, info, "left"))}</td>
-              <td className={td} colSpan={actions.pay || actions.change ? 6 : 5} />
+              <td className={td} colSpan={hasActions ? 6 : 5} />
             </tr>
           </tfoot>
         )}

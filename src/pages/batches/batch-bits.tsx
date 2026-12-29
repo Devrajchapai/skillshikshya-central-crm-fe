@@ -17,9 +17,18 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-/** Edit / Delete in a "…" menu; nothing when neither is allowed. */
-export function RowMenu({ onEdit, onDelete }: { onEdit?: () => void; onDelete?: () => void }) {
-  if (!onEdit && !onDelete) return null;
+/** Edit / Mark complete / Delete in a "…" menu; nothing when none is allowed. */
+export function RowMenu({
+  onEdit,
+  onComplete,
+  onDelete,
+}: {
+  onEdit?: () => void;
+  /** Mark a course batch complete (it closes and certificates are given). */
+  onComplete?: () => void;
+  onDelete?: () => void;
+}) {
+  if (!onEdit && !onComplete && !onDelete) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -29,6 +38,7 @@ export function RowMenu({ onEdit, onDelete }: { onEdit?: () => void; onDelete?: 
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {onEdit && <DropdownMenuItem onSelect={onEdit}>Edit</DropdownMenuItem>}
+        {onComplete && <DropdownMenuItem onSelect={onComplete}>Mark complete</DropdownMenuItem>}
         {onDelete && (
           <DropdownMenuItem variant="destructive" onSelect={onDelete}>
             Delete

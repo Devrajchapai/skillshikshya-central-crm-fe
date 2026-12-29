@@ -143,6 +143,8 @@ export interface ApiLead {
   parked_as?: ApiLeadParked | "";
   parked_at?: string | null;
   parked_by_name?: string | null;
+  /** Interested in next batch: the batch they wait for and its follow-up (null when none). */
+  next_batch?: ApiLeadNextBatch | null;
   /** The last action picked on a call or follow-up (Settings › Actions). */
   action?: number | null;
   action_name?: string | null;
@@ -287,6 +289,12 @@ export interface ApiLeadCall {
   /** The action picked (Settings › Actions); it becomes the lead's action. */
   action?: number | null;
   action_name?: string | null;
+  /** Write only: with the next-batch action, the batch they wait for. */
+  next_batch?: ApiNextBatchBody;
+  /** Write only: the lead's main course becomes this one. */
+  switch_course?: number | null;
+  /** In the reply when switch_course was sent: the new main course. */
+  primary_course?: number | null;
   created_by?: number | null;
   created_by_name?: string;
   created_at: string;
@@ -328,7 +336,24 @@ export interface ApiLeadActivity {
 
 export type ApiFollowupStatus = "pending" | "completed" | "missed" | "cancelled";
 
-export interface ApiFollowup {
+/**
+ * The remarks shown on a follow-up row (read-only). `remarks` is the first
+ * with text of: the note made on completing it, the note of the call that set
+ * it, the lead's newest call note, the lead's notes.
+ */
+export interface ApiFollowupRemarks {
+  remarks?: string;
+  remarks_source?: "followup" | "call" | "last_call" | "lead" | null;
+  /** Who wrote it (not for the lead's notes). */
+  remarks_by?: string | null;
+  /** When, ISO (not for the lead's notes). */
+  remarks_at?: string | null;
+  call_notes?: string | null;
+  last_call_notes?: string | null;
+  lead_notes?: string | null;
+}
+
+export interface ApiFollowup extends ApiFollowupRemarks {
   id: number;
   lead: number;
   assigned_to: number | null;
@@ -351,6 +376,30 @@ export interface ApiFollowup {
   /** How many times it was missed and moved to the next day, and the day it was first due. */
   missed_count?: number;
   missed_since?: string | null;
+  /** Set when it was cancelled (cleared if it is reopened). */
+  cancel_reason?: string | null;
+  cancelled_by?: number | null;
+  cancelled_by_name?: string | null;
+  cancelled_at?: string | null;
+}
+
+/**
+ * Which batch an "Interested in next batch" lead waits for: a batch that exists,
+ * or the day one starts (and its course; the lead's when left out).
+ */
+export type ApiNextBatchBody = { course_batch: number } | { start_date: string; course?: number };
+
+/** A lead's `next_batch` on read: the batch (null when not made yet), its start and the follow-up a week before. */
+export interface ApiLeadNextBatch {
+  id: number;
+  course_batch: number | null;
+  course_batch_name: string | null;
+  course: number | null;
+  course_name: string | null;
+  start_date: string | null;
+  followup: number | null;
+  followup_at: string | null;
+  followup_status: string | null;
 }
 
 /** The lead tabs beside Dead leads. */
@@ -391,6 +440,8 @@ export interface ApiCompleteFollowupBody {
   talk_seconds?: number;
   /** The action picked (Settings › Actions). */
   action?: number | null;
+  /** next = next_batch (or a next-batch action): the batch they wait for. */
+  next_batch?: ApiNextBatchBody;
 }
 
 export interface ApiCompleteFollowupResult {
@@ -656,13 +707,15 @@ export interface ApiReminderLog {
   amount: string;
   step: "before_due" | "due_today" | "late" | "call";
   step_display: string;
-  channel: "email" | "sms" | "follow_up";
+  channel: "email" | "sms" | "whatsapp" | "follow_up";
   channel_display: string;
   sent_to: string;
   status: "sending" | "sent" | "failed" | "skipped";
   status_display: string;
   error: string;
   followup: number | null;
+  /** The SMS / WhatsApp message it sent; null for email and follow-up rows. */
+  message: number | null;
   created_at: string;
 }
 
@@ -899,7 +952,7 @@ export interface ApiCity {
 /* -------------------------------------------- global (cross-lead) list rows */
 /* Flat read-only rows from /api/followups/, /api/enrollments/, /api/payments/. */
 
-export interface ApiFollowupListRow {
+export interface ApiFollowupListRow extends ApiFollowupRemarks {
   id: number;
   lead: number;
   /** The name to show: the name, else the username, phone or reference. */
@@ -928,6 +981,11 @@ export interface ApiFollowupListRow {
   lead_course?: number | null;
   missed_count?: number;
   missed_since?: string | null;
+  /** Set when it was cancelled. */
+  cancel_reason?: string | null;
+  cancelled_by?: number | null;
+  cancelled_by_name?: string | null;
+  cancelled_at?: string | null;
 }
 
 export type ApiFollowupDue = "overdue" | "today" | "upcoming";
@@ -1298,7 +1356,11 @@ export type ApiTimelineKind =
   /** A Bucket list task linked to the lead: added, done. */
   | "task"
   /** Added to or removed from an OTJ batch, its fee, its course seat. */
-  | "otj";
+  | "otj"
+  /** An SMS or WhatsApp message: "SMS sent", "WhatsApp not sent", "SMS waiting"… */
+  | "message"
+  /** An automation ran after a call or follow-up: "Automation: Switched off". */
+  | "automation";
 
 /** One row of a lead's full history (GET /leads/{id}/timeline/). */
 export interface ApiTimelineItem {
@@ -1316,6 +1378,11 @@ export interface ApiTimelineItem {
   call_recording?: number | null;
   /** An email written to the lead: open it at leads/{id}/emails/{email}/. */
   email?: number | null;
+  /** An SMS / WhatsApp message (kind "message"): its id and channel; null on other kinds. */
+  message?: number | null;
+  channel?: "sms" | "whatsapp" | null;
+  /** kind "automation": the run's id. */
+  automation_run?: number | null;
   amount: string | null;
   duration_seconds: number | null;
   before: Record<string, unknown> | null;

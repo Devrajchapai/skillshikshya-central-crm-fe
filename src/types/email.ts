@@ -47,15 +47,28 @@ export interface EmailPreview {
   to: string;
 }
 
+/**
+ * Who a bulk email goes to. Each student or enrollment means its lead, and a
+ * person picked twice gets one email. At least one list, at most 200 people.
+ */
+export interface BulkEmailTargets {
+  leads?: number[];
+  students?: number[];
+  enrollments?: number[];
+}
+
 export interface BulkEmailCheck {
   sending: number;
   no_email: { id: number; name: string }[];
+  /** Students with no lead: they can't be emailed from here. */
+  no_lead?: { id: number; name: string }[];
   missing: { key: string; label: string; leads: number }[];
 }
 
 export interface BulkEmailResult {
   sent: number;
-  skipped: { id: number; name: string; reason: string }[];
+  /** `student` is set on students with no lead (reason "No lead"). */
+  skipped: { id: number; name: string; reason: string; student?: boolean }[];
 }
 
 export interface SentEmail {
@@ -89,8 +102,8 @@ export interface AutoEmail extends AutoEmailWords {
   to: string;
   when: string;
   enabled: boolean;
-  /** Payment reminder only: when each step goes out. */
-  reminder: ReminderDays | null;
+  /** Payment reminder only: when each step goes out, and how. */
+  reminder: ReminderSettings | null;
   can_turn_off: boolean;
   /** False when the words are fixed (only on/off and CC). */
   words: boolean;
@@ -112,8 +125,33 @@ export interface ReminderDays {
   call_days: number;
 }
 
+/** A reminder step that can also go by SMS / WhatsApp (the call step never does). */
+export type ReminderMessageStep = "before_due" | "due_today" | "late";
+
+/** What the payment reminder sends besides the days: email, SMS and WhatsApp. */
+export interface ReminderChannels {
+  email_on: boolean;
+  sms_on: boolean;
+  whatsapp_on: boolean;
+  /** Which steps also go by SMS / WhatsApp. */
+  message_steps: ReminderMessageStep[];
+  sms_text: string;
+  whatsapp_text: string;
+}
+
+export interface ReminderSettings extends ReminderDays, ReminderChannels {
+  built_in_sms_text: string;
+  built_in_whatsapp_text: string;
+  /** false: the server can't send on it yet. */
+  sms_ready: boolean;
+  whatsapp_ready: boolean;
+  /** The only variables the reminder SMS / WhatsApp may use. */
+  message_variables: { key: string; label: string; sample: string }[];
+}
+
 export type AutoEmailSave = Partial<AutoEmailWords> &
-  Partial<ReminderDays> & { enabled?: boolean; cc?: string[] };
+  Partial<ReminderDays> &
+  Partial<ReminderChannels> & { enabled?: boolean; cc?: string[] };
 
 export interface EmailSocial {
   network: string;

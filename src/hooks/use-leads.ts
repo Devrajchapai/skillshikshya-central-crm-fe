@@ -69,23 +69,28 @@ export function buildApiParams(
 ): LeadListParams {
   const p: LeadListParams = { page, page_size: pageSize, ordering };
   if (f.search.trim()) p.search = f.search.trim();
-  if (f.status !== "all") p.status = Number(f.status);
-  if (f.source !== "all") p.source = Number(f.source);
-  if (f.priority !== "all") p.priority = Number(f.priority);
-  if (f.course !== "all") p.primary_course = Number(f.course);
-  if (f.assignedTo !== "all") {
-    p.assigned_counselor = Number(f.assignedTo);
-  }
+  // Several values go as a comma list ("12,34,blank"): any of them matches.
+  const list = (v: string[]) => (v.length ? v.join(",") : undefined);
+  if (f.status.length) p.status = list(f.status);
+  if (f.source.length) p.source = list(f.source);
+  if (f.priority.length) p.priority = list(f.priority);
+  if (f.course.length) p.primary_course = list(f.course);
+  if (f.assignedTo.length) p.assigned_counselor = list(f.assignedTo);
   if (f.overdueOnly) p.next_followup_at__lte = new Date().toISOString();
   // Date-only created filters — the backend's `from_date`/`to_date` and
   // `created_date` are inclusive whole days, so no timezone juggling is needed.
   if (f.createdDate) p.created_date = f.createdDate;
   if (f.dateFrom) p.from_date = f.dateFrom;
   if (f.dateTo) p.to_date = f.dateTo;
-  if (f.enrollment !== "all") p.enrollment_status = f.enrollment;
-  if (isOrigin(f.origin)) p.origin = f.origin;
-  if (isJoinType(f.joinType)) p.join_type = f.joinType;
+  if (f.enrollment.length) p.enrollment_status = list(f.enrollment);
+  const origins = f.origin.filter(isOrigin);
+  if (origins.length) p.origin = list(origins);
+  const joins = f.joinType.filter(isJoinType);
+  if (joins.length) p.join_type = list(joins);
   if (f.otjPartner !== "all") p.otj_partner = Number(f.otjPartner);
+  if (f.interestedBatch !== "all") p.interested_batch = Number(f.interestedBatch);
+  if (f.interestedFrom) p.interested_start_from = f.interestedFrom;
+  if (f.interestedTo) p.interested_start_to = f.interestedTo;
   return p;
 }
 
@@ -672,7 +677,18 @@ export function useAddAdjustment(leadId?: number, enrollmentId?: number) {
 
 /** Confirm a pending enrollment: the lead becomes a student and gets the fee invoice. */
 /** Keys an enrollment's confirm touches: it takes a seat and may record a payment. */
-const CONFIRM_KEYS = ["lead", "leads", "enrollments", "invoices", "students", "student", "course-batches", "payments"];
+// "followups": a new student's open follow-ups are cancelled.
+const CONFIRM_KEYS = [
+  "lead",
+  "leads",
+  "enrollments",
+  "invoices",
+  "students",
+  "student",
+  "course-batches",
+  "payments",
+  "followups",
+];
 
 /**
  * Add an enrollment and confirm it with the first payment, in one step.
@@ -721,18 +737,8 @@ export function useConfirmEnrollment() {
     onSuccess: () => {
       toast.success("Enrollment confirmed");
       celebrate("big");
-      // Confirm also takes a seat and may record the first payment.
-      for (const key of [
-        "lead",
-        "leads",
-        "enrollments",
-        "invoices",
-        "students",
-        "course-batches",
-        "payments",
-      ]) {
-        void qc.invalidateQueries({ queryKey: [key] });
-      }
+      // Confirm also takes a seat, may record the first payment and cancels open follow-ups.
+      for (const key of CONFIRM_KEYS) void qc.invalidateQueries({ queryKey: [key] });
     },
     onError: (e) => toast.error(apiErrorMessage(e, "Could not confirm the enrollment")),
   });

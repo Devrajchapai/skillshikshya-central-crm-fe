@@ -1,5 +1,5 @@
-import { Phone, PhoneMissed } from "lucide-react";
-import { useState } from "react";
+import { Phone, PhoneMissed, X } from "lucide-react";
+import { useCallback, useState } from "react";
 import { Chip } from "@/components/chips";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
@@ -14,12 +14,23 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useRole } from "@/context/role";
+import { useCourses } from "@/hooks/use-courses";
 import { useLeadOptions } from "@/hooks/use-lead-options";
+import { useApiLead } from "@/hooks/use-leads";
 import type { ApiLead, ApiLeadAction } from "@/types/leads-api";
 import { parseCallTime } from "@/lib/call-time";
 import { followUpIso, formatPhone, splitFollowUp } from "@/lib/leads-format";
 import { sameNumber } from "@/lib/phone";
-import { NEXT_ACTIONS, minutesFromNow } from "@/lib/quick-times";
+import {
+  EMPTY_NEXT_BATCH,
+  type NextBatchDraft,
+  type NextBatchErrors,
+  nextBatchBody,
+  nextBatchErrorsOf,
+  nextBatchProblems,
+  nextBatchToast,
+} from "@/lib/next-batch";
+import { NEXT_ACTIONS, SWITCH_COURSE, minutesFromNow } from "@/lib/quick-times";
 import {
   DirectionChips,
   DurationField,
@@ -31,6 +42,7 @@ import {
 import { ActionChips } from "./action-chips";
 import { AssignYourselfDialog } from "./assign-yourself";
 import { EnrollDialog } from "./enroll-dialog";
+import { NextBatchFields } from "./next-batch-fields";
 import { type CounselorOf, useCounselorCheck } from "./use-counselor-check";
 import { useCallNotReceived } from "./use-call-not-received";
 import { type CallDraft, EMPTY_CALL, useLogCall } from "./use-log-call";
@@ -159,9 +171,48 @@ function LogCallForm({
   const logCall = useLogCall(target);
   const notReceived = useCallNotReceived(target);
   const set = <K extends keyof CallDraft>(k: K, v: CallDraft[K]) => setCall((c) => ({ ...c, [k]: v }));
+  // The lead's course: the batches it can wait for, and what Switch course moves from.
+  const apiLeadQ = useApiLead(target?.apiId);
+  const apiLead = apiLeadQ.data?.id === target?.apiId ? apiLeadQ.data : undefined;
+  const leadCourse = apiLead?.primary_course ?? null;
+
+  // Interested in next batch: which batch and when it starts.
+  const [nextBatch, setNextBatch] = useState<NextBatchDraft>(EMPTY_NEXT_BATCH);
+  const [nextBatchErrors, setNextBatchErrors] = useState<NextBatchErrors>({});
+  const changeNextBatch = useCallback((d: NextBatchDraft) => {
+    setNextBatch(d);
+    setNextBatchErrors({});
+  }, []);
+  const wantsBatch = action?.kind === "next_batch";
+
+  // Switch course: the lead's new main course.
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [switchTo, setSwitchTo] = useState<{ id: number; name: string } | null>(null);
+  const [courseSearch, setCourseSearch] = useState("");
+  const coursesQ = useCourses(1, 20, courseSearch);
+  const courseOptions = (coursesQ.data?.results ?? [])
+    .filter((c) => c.id !== leadCourse?.id)
+    .map((c) => ({ value: String(c.id), label: c.name }));
+
+  function pickNextAction(v: string) {
+    set("nextAction", v);
+    if (v === SWITCH_COURSE) {
+      setSwitchOpen(true);
+    } else if (call.nextAction.trim() === SWITCH_COURSE) {
+      // Another next action: no switch.
+      setSwitchTo(null);
+      setSwitchOpen(false);
+    }
+  }
+  function clearSwitch() {
+    setSwitchTo(null);
+    setSwitchOpen(false);
+    if (call.nextAction.trim() === SWITCH_COURSE) set("nextAction", "");
+  }
 
   function pickAction(picked: ApiLeadAction | null) {
     setAction(picked);
+    if (picked?.kind !== "next_batch") setNextBatchErrors({});
     // A lead marked not interested gets no follow-up.
     setCall((c) => ({
       ...c,
@@ -172,7 +223,21 @@ function LogCallForm({
   const noFollowUp = action?.kind === "not_interested";
 
   async function submit() {
-    if (!(await logCall.log(call))) return;
+    let draft: CallDraft = call;
+    if (wantsBatch) {
+      const problems = nextBatchProblems(nextBatch);
+      if (Object.keys(problems).length) {
+        setNextBatchErrors(problems);
+        return;
+      }
+      draft = {
+        ...draft,
+        nextBatch: nextBatchBody(nextBatch),
+        savedMessage: nextBatchToast(nextBatch, leadCourse?.name),
+      };
+    }
+    if (switchTo) draft = { ...draft, switchCourse: switchTo.id };
+    if (!(await logCall.log(draft, (e) => setNextBatchErrors(nextBatchErrorsOf(e))))) return;
     const convert = action?.kind === "enrolled" && (can("enrollment.create") || can("enrollment.manage"));
     if (convert && target?.apiId != null) onEnroll({ apiId: target.apiId, name: lead?.fullName });
     onClose();
@@ -294,6 +359,14 @@ function LogCallForm({
                 <PhoneMissed /> Call not received
               </Chip>
             </ActionChips>
+            {wantsBatch && (
+              <NextBatchFields
+                courseId={leadCourse?.id}
+                value={nextBatch}
+                onChange={changeNextBatch}
+                errors={nextBatchErrors}
+              />
+            )}
           </div>
           <div className="grid gap-2">
             <Label>Outcome</Label>
@@ -336,7 +409,45 @@ function LogCallForm({
               value={call.nextAction}
               onChange={(e) => set("nextAction", e.target.value)}
             />
-            <SuggestionChips options={NEXT_ACTIONS} value={call.nextAction} onChange={(v) => set("nextAction", v)} />
+            <SuggestionChips options={NEXT_ACTIONS} value={call.nextAction} onChange={pickNextAction} />
+            {switchTo ? (
+              <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                <span className="bg-brand-fixed-dim/20 text-brand-container inline-flex items-center gap-1 rounded-full border py-0.5 pr-1 pl-2.5 text-xs font-medium">
+                  Switch to: {switchTo.name}
+                  <button
+                    type="button"
+                    className="hover:bg-foreground/10 cursor-pointer rounded-full p-0.5"
+                    aria-label="Don't switch the course"
+                    onClick={clearSwitch}
+                  >
+                    <X className="size-3" />
+                  </button>
+                </span>
+                {leadCourse && <span className="text-muted-foreground text-xs">from {leadCourse.name}</span>}
+              </div>
+            ) : (
+              switchOpen && (
+                <div className="grid gap-1.5">
+                  <Combobox
+                    value=""
+                    onChange={(v) => {
+                      const course = coursesQ.data?.results.find((c) => String(c.id) === v);
+                      if (course) setSwitchTo({ id: course.id, name: course.name });
+                      set("nextAction", SWITCH_COURSE);
+                    }}
+                    onSearchChange={setCourseSearch}
+                    options={courseOptions}
+                    loading={coursesQ.isFetching && !!courseSearch}
+                    placeholder="Switch to which course?"
+                    searchPlaceholder="Search courses…"
+                    emptyText="No courses match."
+                  />
+                  {leadCourse && (
+                    <p className="text-muted-foreground text-xs">Now: {leadCourse.name}. Its enquiry stays on the lead.</p>
+                  )}
+                </div>
+              )
+            )}
           </div>
         </div>
       </div>

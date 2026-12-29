@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Maximize2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -21,6 +22,10 @@ import { useLeadSources } from "@/hooks/use-lead-config";
 import { useCreateLead, usePhoneMatch } from "@/hooks/use-leads";
 import { blockNonPhoneInput, cleanPhoneInput } from "@/lib/phone";
 import { phoneMatchOf } from "@/lib/phone-match";
+import { apiErrorMessage } from "@/lib/api";
+import { physicalCounsellingService } from "@/services/physical-counselling.service";
+import { PhysicalCounsellingDialog } from "@/pages/physical-counselling/counselling-dialog";
+import type { CounsellingRemarksBody, CounsellingSession } from "@/types/physical-counselling";
 import { useRecentPicks } from "@/lib/recent-picks";
 import type { ApiPhoneMatch } from "@/types/leads-api";
 import {
@@ -63,23 +68,68 @@ export function QuickAddLeadDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  // A new lead that visited the office: "What's next?" after its remarks are saved.
+  const [next, setNext] = useState<{ session: CounsellingSession; name: string } | null>(null);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl" aria-describedby={undefined}>
-        {/* Mounted only while open, so each New lead starts empty. */}
-        <QuickAddLeadForm onClose={() => onOpenChange(false)} />
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-xl" aria-describedby={undefined}>
+          {/* Mounted only while open, so each New lead starts empty. */}
+          <QuickAddLeadForm
+            onClose={() => onOpenChange(false)}
+            onCounselled={(session, name) => setNext({ session, name })}
+          />
+        </DialogContent>
+      </Dialog>
+      <PhysicalCounsellingDialog
+        open={!!next}
+        session={next?.session}
+        leadName={next?.name}
+        onClose={() => setNext(null)}
+      />
+    </>
   );
 }
 
-function QuickAddLeadForm({ onClose }: { onClose: () => void }) {
+/** Saves the physical counselling remarks typed with a new lead; null when that failed. */
+async function saveRemarks(leadId: number, body: CounsellingRemarksBody) {
+  try {
+    return await physicalCounsellingService.add(leadId, body);
+  } catch (e) {
+    toast.error(apiErrorMessage(e, "Lead saved, but not the counselling remarks"));
+    return null;
+  }
+}
+
+function QuickAddLeadForm({
+  onClose,
+  onCounselled,
+}: {
+  onClose: () => void;
+  onCounselled: (session: CounsellingSession, leadName: string) => void;
+}) {
+  const qc = useQueryClient();
   const navigate = useNavigate();
   const [form, setForm] = useState<QuickFields>(EMPTY);
   const [labels, setLabels] = useState({ course: "", source: "" });
   const [missingContact, setMissingContact] = useState(false);
   const showMissing = missingContact && !hasContact(form);
   const set = <K extends keyof QuickFields>(key: K, v: QuickFields[K]) => setForm((f) => ({ ...f, [key]: v }));
+  // Visited office on asks for the counselling remarks; they are saved once the lead is.
+  const [remarks, setRemarks] = useState<CounsellingRemarksBody | null>(null);
+  const [askRemarks, setAskRemarks] = useState(false);
+  const [savingRemarks, setSavingRemarks] = useState(false);
+  async function withRemarks(leadId: number) {
+    if (!remarks) return null;
+    setSavingRemarks(true);
+    const session = await saveRemarks(leadId, remarks);
+    setSavingRemarks(false);
+    if (session) {
+      toast.success("Physical counselling saved");
+      for (const key of ["physical-counselling", "lead", "leads"]) void qc.invalidateQueries({ queryKey: [key] });
+    }
+    return session;
+  }
 
   const [courseSearch, setCourseSearch] = useState("");
   const coursesQ = useCourses(1, 100, courseSearch);
@@ -127,7 +177,7 @@ function QuickAddLeadForm({ onClose }: { onClose: () => void }) {
   }, [phoneQ.data, refusedMatches]);
 
   const createLead = useCreateLead();
-  const saving = createLead.isPending;
+  const saving = createLead.isPending || savingRemarks;
 
   // Already a lead: the form goes on that lead instead (a new enquiry, the typed details).
   const existing = useExistingLead({
@@ -135,9 +185,10 @@ function QuickAddLeadForm({ onClose }: { onClose: () => void }) {
     typed: form,
     courses: form.primary_course ? [{ id: Number(form.primary_course), label: labels.course }] : [],
     source: form.source ? Number(form.source) : null,
-    onDone: (leadId) => {
+    onDone: async (leadId) => {
       if (form.primary_course) recentCourses.remember({ value: form.primary_course, label: labels.course });
       if (form.source) recentSources.remember({ value: form.source, label: labels.source });
+      await withRemarks(leadId);
       onClose();
       navigate(`/leads/${leadId}`);
     },
@@ -155,9 +206,11 @@ function QuickAddLeadForm({ onClose }: { onClose: () => void }) {
     }
     const payload = leadPayloadOf({ ...EMPTY_LEAD_FORM, ...form });
     createLead.mutate(allowDuplicatePhone ? { ...payload, allow_duplicate_phone: true } : payload, {
-      onSuccess: () => {
+      onSuccess: async (lead) => {
         if (form.primary_course) recentCourses.remember({ value: form.primary_course, label: labels.course });
         if (form.source) recentSources.remember({ value: form.source, label: labels.source });
+        const session = lead?.id != null ? await withRemarks(lead.id) : null;
+        if (session) onCounselled(session, form.full_name.trim() || form.username.trim() || form.phone.trim());
         onClose();
       },
       onError: (e) => {
@@ -184,7 +237,7 @@ function QuickAddLeadForm({ onClose }: { onClose: () => void }) {
   );
 
   function openFullPage() {
-    const state: NewLeadState = { prefill: form, prefillLabels: labels };
+    const state: NewLeadState = { prefill: form, prefillLabels: labels, prefillRemarks: remarks };
     onClose();
     navigate("/leads/new", { state });
   }
@@ -304,10 +357,37 @@ function QuickAddLeadForm({ onClose }: { onClose: () => void }) {
           <Switch
             id="quick-lead-visited-office"
             checked={form.visited_office}
-            onCheckedChange={(on) => set("visited_office", on)}
+            onCheckedChange={(on) => {
+              if (on) {
+                setAskRemarks(true);
+                return;
+              }
+              set("visited_office", false);
+              setRemarks(null);
+            }}
           />
         </div>
+        {remarks && (
+          <p className="text-muted-foreground -mt-2 flex min-w-0 items-center gap-2 text-xs sm:col-span-2">
+            <span className="min-w-0 flex-1 truncate" title={remarks.remarks}>
+              Counselling remarks: {remarks.remarks}
+            </span>
+            <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setAskRemarks(true)}>
+              Edit
+            </Button>
+          </p>
+        )}
       </form>
+      {/* Outside the form: its own form's submit would bubble to this one. */}
+      <PhysicalCounsellingDialog
+        open={askRemarks}
+        draft={remarks}
+        onDraft={(body) => {
+          setRemarks(body);
+          set("visited_office", true);
+        }}
+        onClose={() => setAskRemarks(false)}
+      />
       {/* Outside the form: its buttons would submit it. */}
       {phoneMatches.length > 0 && (
         <PhoneMatchBox matches={phoneMatches} existing={existing} coursePicker={coursePicker} />
