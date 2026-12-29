@@ -1,5 +1,5 @@
 import axios from "axios";
-import { MessageCircle, MessageSquareText } from "lucide-react";
+import { ChevronDown, MessageCircle, MessageSquareText } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/states/error-state";
@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/context/auth";
 import { useMessagingSettings, useSaveMessagingSettings, useTestMessaging } from "@/hooks/use-system-settings";
 import { apiErrorMessage } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type {
   MessagingKey,
   MessagingSettings,
@@ -164,7 +165,8 @@ export function MessagingSettingsPanel() {
       <p className="text-muted-foreground text-sm">
         Any field left blank uses the server's value. A change applies to the next message sent.
       </p>
-      <ChannelCard channel="sms" data={data} />
+      {/* Collapsible; the first is open. A closed card keeps what was typed in it. */}
+      <ChannelCard channel="sms" data={data} defaultOpen />
       <ChannelCard channel="whatsapp" data={data} />
       <div className="flex justify-end">
         <LastSaved at={data.updated_at} by={data.updated_by_name} />
@@ -173,7 +175,16 @@ export function MessagingSettingsPanel() {
   );
 }
 
-function ChannelCard({ channel, data }: { channel: Channel; data: MessagingSettings }) {
+function ChannelCard({
+  channel,
+  data,
+  defaultOpen = false,
+}: {
+  channel: Channel;
+  data: MessagingSettings;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
   const { user } = useAuth();
   const save = useSaveMessagingSettings();
   const test = useTestMessaging();
@@ -264,22 +275,35 @@ function ChannelCard({ channel, data }: { channel: Channel; data: MessagingSetti
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Icon className="text-muted-foreground size-4" />
-          <CardTitle className="text-base">
-            {info.title} <span className="text-muted-foreground font-normal">({info.provider})</span>
-          </CardTitle>
-        </div>
-        {settings.ready ? (
-          <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-700">
-            Ready
-          </Badge>
-        ) : (
-          <Badge variant="secondary">Not set up</Badge>
-        )}
+      <CardHeader>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`${channel}-settings`}
+          onClick={() => setOpen((o) => !o)}
+          className="-mx-2 -my-1 flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-1 text-left"
+        >
+          <div className="flex items-center gap-2">
+            <Icon className="text-muted-foreground size-4" />
+            <CardTitle className="text-base">
+              {info.title} <span className="text-muted-foreground font-normal">({info.provider})</span>
+            </CardTitle>
+          </div>
+          <div className="flex items-center gap-2">
+            {settings.ready ? (
+              <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-700">
+                Ready
+              </Badge>
+            ) : (
+              <Badge variant="secondary">Not set up</Badge>
+            )}
+            <ChevronDown
+              className={cn("text-muted-foreground size-4 transition-transform", open && "rotate-180")}
+            />
+          </div>
+        </button>
       </CardHeader>
-      <CardContent>
+      <CardContent id={`${channel}-settings`} hidden={!open}>
         <form onSubmit={onSave} noValidate className="space-y-4">
           <TextSetting
             id={`${channel}-endpoint`}
