@@ -1,16 +1,20 @@
-import { useMemo } from "react";
+import { MessageSquare } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { BulkEmailButton } from "@/components/bulk-email-button";
 import { BulkMessageButtons } from "@/components/messages/message-buttons";
 import { BulkBar, TickAllBox, TickBox } from "@/components/bulk-select";
 import { CertificateActions } from "@/components/certificate-actions";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRole } from "@/context/role";
-import { useCertificates } from "@/hooks/use-certificates";
+import { useCertificates, useChatNoticeOptions } from "@/hooks/use-certificates";
 import { useSendableChannels } from "@/hooks/use-messages";
 import { useTicks } from "@/hooks/use-ticks";
 import { formatDate } from "@/lib/leads-format";
+import type { Certificate } from "@/types/certificates";
+import { ChatNoticesDialog } from "../certificates/chat-notices-dialog";
 
 /** Certificates given in the batch, newest first. Ticked rows can be emailed together. */
 export function BatchCertificatesPanel({ batchId, canSend }: { batchId: number; canSend: boolean }) {
@@ -29,6 +33,9 @@ export function BatchCertificatesPanel({ batchId, canSend }: { batchId: number; 
   }, [rows, ticks.ids]);
   const enrollments = useMemo(() => [...new Set(picked.map((c) => c.enrollment))], [picked]);
   const people = useMemo(() => picked.map((c) => ({ id: c.lead, name: c.student_name })), [picked]);
+  const notices = useChatNoticeOptions().data;
+  const canChooseNotices = !!notices?.can_choose;
+  const [noticing, setNoticing] = useState<Certificate | null>(null);
 
   if (isLoading) {
     return (
@@ -59,17 +66,33 @@ export function BatchCertificatesPanel({ batchId, canSend }: { batchId: number; 
                 </Link>
                 <p className="text-muted-foreground text-xs">
                   <span className="font-mono">{c.number}</span>
-                  {c.shift_name ? ` · ${c.shift_name}` : ""} · {formatDate(c.completed_on)}
+                  {c.shift_name ? ` · ${c.shift_name}` : ""} · {formatDate(c.completed_on)} ·{" "}
+                  {c.template_name ?? "Built-in"}
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-2">
               {c.cancelled_at && <Badge variant="outline">Cancelled</Badge>}
               <CertificateActions certificate={c} canSend={canSend} />
+              {canChooseNotices && !c.cancelled_at && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="text-muted-foreground size-8"
+                  onClick={() => setNoticing(c)}
+                  title="Google Chat notices"
+                  aria-label="Google Chat notices"
+                >
+                  <MessageSquare />
+                </Button>
+              )}
             </div>
           </li>
         ))}
       </ul>
+      {notices && canChooseNotices && (
+        <ChatNoticesDialog certificate={noticing} options={notices} onClose={() => setNoticing(null)} />
+      )}
       {canEmail && (
         <BulkBar ticks={ticks}>
           <BulkEmailButton target="enrollments" ids={enrollments} people={people} onSent={ticks.clear} />

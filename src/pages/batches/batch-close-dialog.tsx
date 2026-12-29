@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useQueryClient } from "@tanstack/react-query";
 import { useBatchCloseCheck, useCloseBatch } from "@/hooks/use-batches";
+import { refetchTemplatesOnError } from "@/hooks/use-certificates";
 import { formatNPR } from "@/lib/leads-format";
 import type { BatchCloseCheck, CourseBatch } from "@/types";
 import { CompleteDialog } from "./complete-dialog";
@@ -155,6 +157,7 @@ export function BatchCloseDialog({
 }) {
   const check = useBatchCloseCheck(batch.id, open);
   const close = useCloseBatch();
+  const qc = useQueryClient();
   const [closeAnyway, setCloseAnyway] = useState(false);
   const ready = check.data?.ready ?? false;
 
@@ -168,12 +171,19 @@ export function BatchCloseDialog({
       onClose={onClose}
       title={title}
       description={batch.name}
+      courseId={batch.course}
       pending={close.isPending}
       confirmDisabled={!check.data || check.isFetching || (!ready && !closeAnyway)}
-      onConfirm={(reason, send) =>
+      onConfirm={(reason, send, extras) =>
         close.mutate(
-          { id: batch.id, reason, closeAnyway: !ready && closeAnyway, send },
-          { onSuccess: onClose, onError: () => void check.refetch() },
+          { id: batch.id, reason, closeAnyway: !ready && closeAnyway, send, extras },
+          {
+            onSuccess: onClose,
+            onError: (e) => {
+              void check.refetch();
+              refetchTemplatesOnError(qc, e);
+            },
+          },
         )
       }
     >

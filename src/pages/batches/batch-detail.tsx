@@ -94,11 +94,12 @@ function BatchShiftsList({
             ? `${acting.shift.name} · ${acting.shift.studying} ${acting.shift.studying === 1 ? "student gets" : "students get"} a certificate`
             : undefined
         }
+        courseId={batch.course}
         pending={run.isPending}
-        onConfirm={(reason, send) =>
+        onConfirm={(reason, send, extras) =>
           acting &&
           run.mutate(
-            { batchId: batch.id, shiftId: acting.shift.id, action: "complete", reason, send },
+            { batchId: batch.id, shiftId: acting.shift.id, action: "complete", reason, send, extras },
             { onSuccess: () => setActing(null) },
           )
         }

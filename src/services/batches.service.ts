@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { issueExtrasBody } from "@/lib/certificate-extras";
 import type {
   Batch,
   BatchCloseCheck,
@@ -16,6 +17,7 @@ import type {
   Paginated,
 } from "@/types";
 import type { BatchInterested, CertificatesGiven } from "@/types/course-batches";
+import type { CertificateIssueExtras } from "@/types/certificates";
 
 /** Shifts (Morning / Day / Evening) — see course_app_apis_guide.md §Batch. */
 export const batchesService = {
@@ -118,10 +120,10 @@ export const courseBatchesService = {
 
   /** Close with a reason; students in the batch are marked completed. Open items need closeAnyway. */
   /** send: true Save and send, false Save only, left out the automatic Certificate email. */
-  async close(id: number, reason: string, closeAnyway = false, send?: boolean) {
+  async close(id: number, reason: string, closeAnyway = false, send?: boolean, extras?: CertificateIssueExtras) {
     const { data } = await api.post<BatchMoney & { certificates?: CertificatesGiven }>(
       `/course-batches/${id}/close/`,
-      { reason, close_anyway: closeAnyway, ...(send === undefined ? {} : { send }) },
+      { reason, close_anyway: closeAnyway, ...(send === undefined ? {} : { send }), ...issueExtrasBody(extras) },
     );
     return data;
   },

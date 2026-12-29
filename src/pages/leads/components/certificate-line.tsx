@@ -4,9 +4,11 @@ import { CertificateActions } from "@/components/certificate-actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useRole } from "@/context/role";
+import { useCourseBatch } from "@/hooks/use-batches";
 import { useCertificates, useGiveCertificates } from "@/hooks/use-certificates";
 import { canSit } from "@/lib/seats";
 import type { ApiEnrollment } from "@/types/leads-api";
+import { batchRunning, IssueExtrasFields, useIssueExtras } from "../../certificates/issue-extras";
 import { IssueButtons, IssueDateField, issueReady, useIssueDate } from "../../certificates/issue-options";
 
 /** Give this student the certificate of the batch they sit in: saved only, or saved and emailed. */
@@ -22,6 +24,8 @@ function GiveCertificateDialog({
   const issue = useIssueDate();
   const canEarly = useRole().can("certificates.issue_early");
   const give = useGiveCertificates();
+  const extras = useIssueExtras(open);
+  const batch = useCourseBatch(open ? (enrollment.current_batch ?? null) : null);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
@@ -32,6 +36,12 @@ function GiveCertificateDialog({
           </DialogDescription>
         </DialogHeader>
         <IssueDateField issue={issue} />
+        <IssueExtrasFields
+          extras={extras}
+          open={open}
+          courseId={enrollment.course}
+          running={batchRunning(batch.data)}
+        />
         <IssueButtons
           disabled={!issueReady(issue, canEarly) || enrollment.current_batch == null}
           pending={give.isPending}
@@ -46,6 +56,7 @@ function GiveCertificateDialog({
                 completedOn: issue.day,
                 earlyReason: issue.earlyReason || undefined,
                 send,
+                ...extras.extras,
               },
               { onSuccess: onClose },
             )

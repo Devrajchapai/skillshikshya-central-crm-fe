@@ -289,6 +289,13 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
             </Chip>
           </div>
         )}
+        {/* Ticks every row shown in every table below (Students, Batch repeat, Paused…); each header box ticks one table. */}
+        {tick && shownIds.length > 0 && (
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+            <TickAllBox ticks={tick} ids={shownIds} label="Tick everyone in every table" />
+            Select all <span className="text-muted-foreground font-normal">({shownIds.length})</span>
+          </label>
+        )}
       </div>
 
       {extraGroups.length > 0 && (

@@ -43,6 +43,7 @@ import CertificateCheckPage from "@/pages/certificate-check";
 import FeesPage from "@/pages/fees";
 import RolesPage from "@/pages/roles";
 import SettingsPage from "@/pages/settings";
+import CertificateTemplatesPage from "@/pages/certificates/templates";
 import StudentsPage from "@/pages/students";
 import TeamsPage from "@/pages/teams";
 import UsersPage from "@/pages/users";
@@ -97,6 +98,7 @@ export default function App() {
           <Route path="/teams" element={<RequireCaps caps="teams.view"><TeamsPage /></RequireCaps>} />
           <Route path="/reports" element={<RequireCaps caps={["reports.view", "leads.view"]}><ReportsPage /></RequireCaps>} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/certificate-templates" element={<CertificateTemplatesPage />} />
 
           {/* Existing API-wired modules */}
           <Route path="/courses" element={<RequireCaps caps="courses.view"><CoursesPage /></RequireCaps>} />

@@ -23,12 +23,12 @@ import { useRole } from "@/context/role";
 import { useWorkspace } from "@/context/workspace";
 import { cn } from "@/lib/utils";
 import { useTaskBadge } from "@/hooks/use-tasks";
-import { navGroupsFor, type NavItem } from "./nav";
+import { navGroupsFor, navItemVisible, type NavItem } from "./nav";
 
 const COLLAPSE_KEY = "scc.sidebar.collapsed";
 
 export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { user } = useAuth();
+  const { user, hasPerm } = useAuth();
   const { canAll } = useRole();
   const { isB2B } = useWorkspace();
   const [collapsed, setCollapsed] = useState<boolean>(
@@ -40,7 +40,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
   }, [collapsed]);
 
   // Links follow the user's permissions; some are staff only.
-  const visible = (item: NavItem) => (!item.staffOnly || !!user?.is_staff) && (!item.cap || canAll(item.cap));
+  const visible = (item: NavItem) => navItemVisible(item, !!user?.is_staff, canAll, hasPerm);
   const groups = navGroupsFor(isB2B)
     .map((group) => ({ ...group, items: group.items.filter(visible) }))
     .filter((group) => group.items.length > 0);

@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  MessageSquare,
   MoreHorizontal,
   Plus,
   Printer,
@@ -36,6 +37,7 @@ import { useRole } from "@/context/role";
 import {
   useCancelCertificate,
   useCertificates,
+  useChatNoticeOptions,
   useOpenCertificate,
   usePrintCertificate,
   useSendCertificate,
@@ -49,6 +51,7 @@ import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { cn } from "@/lib/utils";
 import { certificatesService } from "@/services/certificates.service";
 import type { Certificate, CertificateListParams } from "@/types/certificates";
+import { ChatNoticesDialog } from "./chat-notices-dialog";
 import { GiveCertificatesDialog } from "./give-certificates-dialog";
 
 const PAGE_SIZE = 25;
@@ -67,6 +70,9 @@ export default function CertificatesPage() {
   const [giving, setGiving] = useState(false);
   const [cancelling, setCancelling] = useState<Certificate | null>(null);
   const [deleting, setDeleting] = useState<Certificate | null>(null);
+  const [noticing, setNoticing] = useState<Certificate | null>(null);
+  const notices = useChatNoticeOptions().data;
+  const canChooseNotices = !!notices?.can_choose;
   const { hasPerm } = useAuth();
   const canDelete = hasPerm("course.delete_certificate");
   const q = useDebouncedValue(search.trim());
@@ -103,7 +109,7 @@ export default function CertificatesPage() {
   }, [fetched, rows, ticks.ids]);
   const tickedEnrollments = useMemo(() => [...new Set(picked.map((c) => c.enrollment))], [picked]);
   const tickedPeople = useMemo(() => picked.map((c) => ({ id: c.lead, name: c.student_name })), [picked]);
-  const cols = canEmail ? 7 : 6;
+  const cols = canEmail ? 8 : 7;
 
   async function selectAll() {
     setSelectingAll(true);
@@ -171,6 +177,7 @@ export default function CertificatesPage() {
                 <TableHead>Student</TableHead>
                 <TableHead>Course</TableHead>
                 <TableHead>Batch</TableHead>
+                <TableHead>Template</TableHead>
                 <TableHead>Given</TableHead>
                 <TableHead className="w-12" />
               </TableRow>
@@ -238,6 +245,7 @@ export default function CertificatesPage() {
                       </Link>
                       {c.shift_name && <p className="text-muted-foreground text-xs">{c.shift_name}</p>}
                     </TableCell>
+                    <TableCell className="text-muted-foreground">{c.template_name ?? "Built-in"}</TableCell>
                     <TableCell className="whitespace-nowrap">
                       {formatDate(c.completed_on)}
                       {c.issued_by_name && <p className="text-muted-foreground text-xs">{c.issued_by_name}</p>}
@@ -259,6 +267,11 @@ export default function CertificatesPage() {
                           {canManage && !cancelled && (
                             <DropdownMenuItem disabled={send.isPending} onSelect={() => send.mutate(c.id)}>
                               <Send className="size-4" /> {c.email_sent_at ? "Send again" : "Send"}
+                            </DropdownMenuItem>
+                          )}
+                          {canChooseNotices && !cancelled && (
+                            <DropdownMenuItem onSelect={() => setNoticing(c)}>
+                              <MessageSquare className="size-4" /> Google Chat notices…
                             </DropdownMenuItem>
                           )}
                           {canManage && !cancelled && (
@@ -340,6 +353,9 @@ export default function CertificatesPage() {
 
       {canManage && <GiveCertificatesDialog open={giving} onOpenChange={setGiving} />}
       {canDelete && <DeleteCertificateDialog certificate={deleting} onClose={() => setDeleting(null)} />}
+      {notices && canChooseNotices && (
+        <ChatNoticesDialog certificate={noticing} options={notices} onClose={() => setNoticing(null)} />
+      )}
 
       <ReasonDialog
         open={cancelling != null}

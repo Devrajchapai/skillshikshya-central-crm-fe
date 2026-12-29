@@ -57,6 +57,8 @@ import { PaymentAccountDeleteDialog } from "./payment-account-delete-dialog";
 import { SourceDeleteDialog } from "./source-delete-dialog";
 import { OrganisationSettingsPanel } from "./organisation-settings";
 import { CertificateSettingsPanel } from "./certificate-settings";
+import { CertificateTemplatesSettingsPanel } from "./certificate-templates-settings";
+import { useCertificateTemplateRights } from "@/hooks/use-certificate-templates";
 import { LeadExportSettingsPanel } from "./lead-export-settings";
 import { StorageSettingsPanel } from "./storage-settings";
 import { FonepaySettingsPanel } from "./fonepay-settings";
@@ -83,7 +85,8 @@ type Section =
   | "workspaces"
   | "organisation"
   | "lead-exports"
-  | "certificate";
+  | "certificate"
+  | "certificate-templates";
 
 const SECTIONS: { key: Section; label: string }[] = [
   { key: "sectors", label: "Sectors" },
@@ -106,12 +109,13 @@ const SECTIONS: { key: Section; label: string }[] = [
   { key: "organisation", label: "Organisation" },
   { key: "lead-exports", label: "Lead exports" },
   { key: "certificate", label: "Certificate" },
+  { key: "certificate-templates", label: "Certificate templates" },
 ];
 
 /** B2B has Sectors and calls statuses Stages; it has no learning modes or institutions. */
-const B2B_HIDDEN: Section[] = ["learning_modes", "institutions"];
-function sectionsFor(isB2B: boolean): { key: Section; label: string }[] {
-  if (!isB2B) return SECTIONS.filter((s) => s.key !== "sectors");
+const B2B_HIDDEN: Section[] = ["learning_modes", "institutions", "certificate-templates"];
+function sectionsFor(isB2B: boolean, canTemplates: boolean): { key: Section; label: string }[] {
+  if (!isB2B) return SECTIONS.filter((s) => s.key !== "sectors" && (canTemplates || s.key !== "certificate-templates"));
   return SECTIONS.filter((s) => !B2B_HIDDEN.includes(s.key)).map((s) =>
     s.key === "statuses" ? { ...s, label: "Stages" } : s,
   );
@@ -424,7 +428,8 @@ export default function SettingsPage() {
   const asked = searchParams.get("section");
   // Cloud storage, Workspaces and Organisation are shared; every other section is the open workspace's own.
   const { workspace, workspaces, isB2B } = useWorkspace();
-  const sections = sectionsFor(isB2B);
+  // Certificate templates: admins, and anyone with a template right.
+  const sections = sectionsFor(isB2B, useCertificateTemplateRights().canOpen);
   const [section, setSection] = useState<Section>(
     sections.some((s) => s.key === asked) ? (asked as Section) : sections[0].key,
   );
@@ -551,6 +556,8 @@ export default function SettingsPage() {
 
         {section === "actions" ? (
           <ActionsSettingsPanel canManage={canManage} />
+        ) : section === "certificate-templates" ? (
+          <CertificateTemplatesSettingsPanel />
         ) : section === "automations" ? (
           <AutomationsSettingsPanel />
         ) : isSystem ? (
@@ -631,7 +638,7 @@ export default function SettingsPage() {
       </div>
 
       {/* Actions and Automations have their own panels and editors. */}
-      {!isSystem && section !== "actions" && section !== "automations" && (
+      {!isSystem && section !== "actions" && section !== "automations" && section !== "certificate-templates" && (
         <EditorDialog
           open={editorOpen}
           onClose={() => {

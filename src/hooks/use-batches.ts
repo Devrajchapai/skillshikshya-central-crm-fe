@@ -5,6 +5,7 @@ import { apiErrorMessage } from "@/lib/api";
 import { completedToast } from "@/lib/certificates-toast";
 import { batchesService, courseBatchesService } from "@/services/batches.service";
 import { globalListsService } from "@/services/global-lists.service";
+import type { CertificateIssueExtras } from "@/types/certificates";
 import type {
   BatchCostPayload,
   BatchListParams,
@@ -232,8 +233,19 @@ export function useVoidBatchCost() {
 export function useCloseBatch() {
   const navigate = useNavigate();
   return useBatchMoneyAction(
-    ({ id, reason, closeAnyway, send }: { id: number; reason: string; closeAnyway?: boolean; send?: boolean }) =>
-      courseBatchesService.close(id, reason, closeAnyway, send),
+    ({
+      id,
+      reason,
+      closeAnyway,
+      send,
+      extras,
+    }: {
+      id: number;
+      reason: string;
+      closeAnyway?: boolean;
+      send?: boolean;
+      extras?: CertificateIssueExtras;
+    }) => courseBatchesService.close(id, reason, closeAnyway, send, extras),
     (reply, { id }) =>
       completedToast("Batch", reply.certificates, () => navigate(`/batches/${id}?tab=certificates`)),
     "Could not close the batch",
