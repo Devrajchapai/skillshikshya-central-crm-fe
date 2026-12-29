@@ -630,7 +630,8 @@ export default function SettingsPage() {
         )}
       </div>
 
-      {!isSystem && section !== "actions" && (
+      {/* Actions and Automations have their own panels and editors. */}
+      {!isSystem && section !== "actions" && section !== "automations" && (
         <EditorDialog
           open={editorOpen}
           onClose={() => {
