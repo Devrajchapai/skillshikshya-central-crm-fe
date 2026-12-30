@@ -601,6 +601,11 @@ export interface ApiEnrollment {
   /** Repeat seat only: the first enrollment, which holds the money. */
   repeat_of?: number | null;
   repeat_of_batch_name?: string | null;
+  /**
+   * A free repeat seat of someone who enrolled before the CRM (Ledger › Repeat batch):
+   * is_repeat with no repeat_of. It takes no payments or money entries.
+   */
+  ledger_repeat?: boolean;
   /** On a first enrollment: its live repeat seats. */
   repeats?: ApiRepeatSeat[];
   /** Made by Change course: the old enrollment. */
@@ -659,6 +664,14 @@ export interface ApiCourseCheck {
 }
 
 /** POST …/enrollments/{id}/repeat/ */
+/** POST /leads/{id}/ledger-repeat/: a free repeat seat for someone the old sheet shows as Enrolled. */
+export interface ApiLedgerRepeatBody {
+  batch: number;
+  shift?: number | null;
+  reason?: string;
+  started_on?: string | null;
+}
+
 export interface ApiRepeatBody {
   batch: number;
   shift?: number | null;
@@ -1502,6 +1515,8 @@ export interface ApiLedgerLead {
   is_student?: boolean;
   sheet: ApiLeadSheetRow | null;
   sheet_rows_count: number;
+  /** The old sheet says Enrolled: they joined before the CRM and can repeat a batch for free. */
+  can_repeat?: boolean;
 }
 
 export interface ApiLedgerOption {
@@ -1547,9 +1562,13 @@ export interface ApiTeamsStudentOption {
   is_coding: boolean;
 }
 
-/** POST /api/leads/transfer/ — move leads to another workspace. */
+/**
+ * POST /api/leads/transfer/ — move leads or students to another workspace.
+ * Send `leads`, `students` (student ids; each means its lead) or both, at most 200 together.
+ */
 export interface ApiTransferBody {
-  leads: number[];
+  leads?: number[];
+  students?: number[];
   /** Workspace slug. */
   workspace: string;
   /** Left out: each lead keeps its counselor when they can open the workspace. null: none. */
@@ -1570,6 +1589,20 @@ export interface ApiTransferPreviewLead {
   counselor_stays: boolean;
   /** A lead with the same phone already in the other workspace. */
   same_phone: { id: number; name: string } | null;
+  /** A converted lead, or one with a student record or an enrollment. */
+  is_student?: boolean;
+  /** For a student: what stays in this workspace (null for a lead). */
+  stays_behind?: ApiTransferStaysBehind | null;
+}
+
+/** Only the student moves; these stay in the old workspace, still linked. */
+export interface ApiTransferStaysBehind {
+  enrollments: number;
+  payments: number;
+  invoices: number;
+  certificates: number;
+  /** Pending dues follow-ups go along with the lead. */
+  dues_followups_moving: number;
 }
 
 export interface ApiTransferPreview {

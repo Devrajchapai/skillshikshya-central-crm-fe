@@ -57,18 +57,100 @@ export interface BulkEmailTargets {
   enrollments?: number[];
 }
 
+/**
+ * Addresses or numbers typed in besides the people picked ("Also send to"),
+ * as a bulk send's dry run reads them.
+ */
+export interface TypedInCheck {
+  /** Will get it, as the server sends it (emails lower case, numbers 98… / +977…). */
+  sending: string[];
+  /** Typed, but already one of the people picked. */
+  already_picked: number;
+  /** Not an address / number: fix before sending. */
+  invalid: string[];
+  /** Variables that come out blank for the typed-in ones (labels). */
+  blank: string[];
+}
+
 export interface BulkEmailCheck {
+  /** People with an address, plus the typed-in addresses. */
   sending: number;
   no_email: { id: number; name: string }[];
   /** Students with no lead: they can't be emailed from here. */
   no_lead?: { id: number; name: string }[];
   missing: { key: string; label: string; leads: number }[];
+  extra_emails?: TypedInCheck;
+}
+
+/** The bulk email's body: who, the text, and addresses typed in besides them. */
+export type BulkEmailBody = EmailText &
+  BulkEmailTargets & {
+    /** As typed: commas, semicolons, spaces or new lines between. */
+    extra_emails?: string;
+  };
+
+/** Someone picked who got nothing. `student` is set on students with no lead. */
+export interface SendSkipped {
+  id: number;
+  name: string;
+  reason: string;
+  student?: boolean;
 }
 
 export interface BulkEmailResult {
+  /** Including the typed-in addresses. */
   sent: number;
-  /** `student` is set on students with no lead (reason "No lead"). */
-  skipped: { id: number; name: string; reason: string; student?: boolean }[];
+  skipped: SendSkipped[];
+  /** The send, kept with its history; null when nobody had an address. */
+  batch: EmailBatch | null;
+}
+
+export type EmailBatchStatus = "sending" | "done";
+
+/** One bulk email, kept as one send (GET /email-batches/{id}/). */
+export interface EmailBatch {
+  id: number;
+  subject: string;
+  /** As written, with {{variables}}. */
+  body: string;
+  template: number | null;
+  template_name: string | null;
+  status: EmailBatchStatus;
+  status_display: string;
+  /** not_sent counts the `skipped` emails (emails switched off for the workspace). */
+  counts: Record<"total" | "queued" | "sent" | "failed" | "not_sent" | "typed_in", number>;
+  extra_emails: string[];
+  skipped: SendSkipped[];
+  created_by: number | null;
+  created_by_name: string | null;
+  created_at: string;
+  /** When the last email went; null while sending. */
+  finished_at: string | null;
+}
+
+export type BatchEmailStatus = "queued" | "sent" | "failed" | "skipped";
+
+/** One email of a bulk send (GET /email-batches/{id}/emails/). */
+export interface BatchEmail {
+  id: number;
+  to_email: string;
+  lead: number | null;
+  lead_name: string | null;
+  /** An address typed in, not one of the people picked. */
+  typed_in: boolean;
+  status: BatchEmailStatus;
+  status_display: string;
+  error: string;
+  subject: string;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface EmailBatchListParams {
+  mine?: boolean;
+  created_by?: number;
+  page?: number;
+  page_size?: number;
 }
 
 export interface SentEmail {

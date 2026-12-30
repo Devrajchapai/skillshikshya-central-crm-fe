@@ -101,8 +101,14 @@ export function RepeatDialog({
         <DialogHeader>
           <DialogTitle>Repeat {enrollment.course_name ?? "the course"}</DialogTitle>
           <DialogDescription>
-            A seat in another batch with no new fee. Payments stay on {feeOn ?? "the first batch"}
-            {!enrollment.is_repeat && due > 0 ? `, where ${formatNPR(due)} is still due` : ""}.
+            {enrollment.ledger_repeat ? (
+              "A free seat in another batch, like this one: they enrolled before the CRM."
+            ) : (
+              <>
+                A seat in another batch with no new fee. Payments stay on {feeOn ?? "the first batch"}
+                {!enrollment.is_repeat && due > 0 ? `, where ${formatNPR(due)} is still due` : ""}.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-1">

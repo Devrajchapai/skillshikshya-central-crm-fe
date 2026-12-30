@@ -99,9 +99,11 @@ export function StudentCourses({ student }: { student: ApiStudent }) {
                   {e.seat_state === "seated" && e.shift_name
                     ? ` · ${e.shift_name}`
                     : ""}
-                  {e.is_repeat && e.repeat_of_batch_name
-                    ? ` · Fee on ${e.repeat_of_batch_name}`
-                    : ""}
+                  {e.ledger_repeat
+                    ? " · Enrolled before the CRM"
+                    : e.is_repeat && e.repeat_of_batch_name
+                      ? ` · Fee on ${e.repeat_of_batch_name}`
+                      : ""}
                   {e.changed_to ? ` · Changed to ${e.changed_to.course_name}` : ""}
                   {e.changed_from_course_name && Number(e.credits_total ?? 0) > 0
                     ? ` · ${formatNPR(Number(e.credits_total))} paid on ${e.changed_from_course_name}`

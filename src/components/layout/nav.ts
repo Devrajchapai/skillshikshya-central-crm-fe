@@ -21,6 +21,7 @@ import {
   PiggyBank,
   Presentation,
   Receipt,
+  Send,
   Settings,
   ShieldCheck,
   Timer,
@@ -118,17 +119,19 @@ export const navGroups: NavGroup[] = [
       { to: "/reports", label: "Reports", icon: TrendingUp, cap: ["reports.view", "leads.view"] },
       { to: "/counselor-report", label: "Counselor report", icon: Handshake, cap: ["enrollment.view", "enrollment.manage"] },
       { to: "/enquiries", label: "Enquiries", icon: Funnel, cap: ["reports.view", "leads.view"] },
-      { to: "/call-minutes", label: "Call minutes", icon: Timer, cap: "minutes.view" },
+      { to: "/call-minutes", label: "Call minutes", icon: Timer, cap: "minutes.page" },
     ],
   },
   {
     label: "Setup",
     items: [
       { to: "/courses", label: "Courses", icon: BookOpen, cap: "courses.view" },
-      { to: "/email-templates", label: "Email templates", icon: Mail, cap: "email.templates.view" },
+      { to: "/email-templates", label: "Email templates", icon: Mail, cap: "email.templates.page" },
+      // Every bulk Email, SMS and WhatsApp, and who got it.
+      { to: "/sends", label: "Sends", icon: Send, cap: "leads.view" },
       { to: "/users", label: "Users", icon: Users, cap: "users.manage" },
-      { to: "/roles", label: "Roles & permissions", icon: ShieldCheck, cap: "users.manage", staffOnly: true },
-      { to: "/settings", label: "Settings", icon: Settings, cap: "settings.view", staffOnly: true },
+      { to: "/roles", label: "Roles & permissions", icon: ShieldCheck, cap: "roles.view" },
+      { to: "/settings", label: "Settings", icon: Settings, cap: "settings.view" },
       {
         to: "/certificate-templates",
         label: "Certificate templates",
@@ -149,7 +152,7 @@ export const b2bNavGroups: NavGroup[] = [
       { to: "/visits", label: "Visits", icon: MapPin, cap: "visits.view" },
       { to: "/follow-ups", label: "Follow-ups", icon: CalendarClock, cap: "followups.view" },
       { to: "/calls", label: "Calls", icon: PhoneCall, cap: "calls.view" },
-      { to: "/call-minutes", label: "Call minutes", icon: Timer, cap: "minutes.view" },
+      { to: "/call-minutes", label: "Call minutes", icon: Timer, cap: "minutes.page" },
     ],
   },
   {
@@ -164,10 +167,12 @@ export const b2bNavGroups: NavGroup[] = [
   {
     label: "Setup",
     items: [
-      { to: "/email-templates", label: "Email templates", icon: Mail, cap: "email.templates.view" },
+      { to: "/email-templates", label: "Email templates", icon: Mail, cap: "email.templates.page" },
+      // Every bulk Email, SMS and WhatsApp, and who got it.
+      { to: "/sends", label: "Sends", icon: Send, cap: "leads.view" },
       { to: "/users", label: "Users", icon: Users, cap: "users.manage" },
-      { to: "/roles", label: "Roles & permissions", icon: ShieldCheck, cap: "users.manage", staffOnly: true },
-      { to: "/settings", label: "Settings", icon: Settings, cap: "settings.view", staffOnly: true },
+      { to: "/roles", label: "Roles & permissions", icon: ShieldCheck, cap: "roles.view" },
+      { to: "/settings", label: "Settings", icon: Settings, cap: "settings.view" },
     ],
   },
 ];

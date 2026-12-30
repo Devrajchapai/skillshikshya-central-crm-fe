@@ -434,7 +434,8 @@ export function LeadSidePanel({
                           <Skull /> Move to Dead leads
                         </Chip>
                       )}
-                      {can("leads.transfer") && !lead.isConverted && lead.apiId != null && (
+                      {(lead.isConverted ? can("students.transfer") : can("leads.transfer")) &&
+                        lead.apiId != null && (
                         <Chip onClick={() => onAction("transfer", lead.id)}>
                           <ArrowRightLeft /> Transfer
                         </Chip>

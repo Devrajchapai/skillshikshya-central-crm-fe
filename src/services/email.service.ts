@@ -1,12 +1,17 @@
 import { api } from "@/lib/api";
+import type { Paginated } from "@/types";
 import type {
+  BatchEmail,
+  BatchEmailStatus,
+  BulkEmailBody,
+  EmailBatch,
+  EmailBatchListParams,
   AutoEmail,
   AutoEmailPreview,
   AutoEmailSave,
   AutoEmailTest,
   AutoEmailWords,
   BulkEmailCheck,
-  BulkEmailTargets,
   BulkEmailResult,
   EmailPreview,
   EmailTemplate,
@@ -59,13 +64,30 @@ export const emailService = {
     return data;
   },
 
-  async checkBulk(body: EmailText & BulkEmailTargets) {
+  async checkBulk(body: BulkEmailBody) {
     const { data } = await api.post<BulkEmailCheck>("/leads/bulk-email/", { ...body, dry_run: true });
     return data;
   },
 
-  async sendBulk(body: EmailText & BulkEmailTargets) {
+  async sendBulk(body: BulkEmailBody) {
     const { data } = await api.post<BulkEmailResult>("/leads/bulk-email/", body);
+    return data;
+  },
+
+  /** Past bulk emails, newest first. */
+  async batches(params: EmailBatchListParams) {
+    const { data } = await api.get<Paginated<EmailBatch>>("/email-batches/", { params });
+    return data;
+  },
+
+  async batch(id: number) {
+    const { data } = await api.get<EmailBatch>(`/email-batches/${id}/`);
+    return data;
+  },
+
+  /** Who a bulk email went to. */
+  async batchEmails(id: number, params: { status?: BatchEmailStatus; page?: number; page_size?: number }) {
+    const { data } = await api.get<Paginated<BatchEmail>>(`/email-batches/${id}/emails/`, { params });
     return data;
   },
 

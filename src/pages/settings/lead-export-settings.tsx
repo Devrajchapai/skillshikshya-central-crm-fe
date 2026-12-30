@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useAuth } from "@/context/auth";
+import { useRole } from "@/context/role";
+import { SETTINGS_PAGE_PERMS } from "@/lib/rights";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -14,10 +17,13 @@ import { LastSaved } from "./system-settings-parts";
 
 /** Settings › Lead exports: email admins after an export, and every export so far. */
 export function LeadExportSettingsPanel() {
+  // The switch and the log have separate rights; the tab shows with either.
+  const { hasPerm } = useAuth();
+  const { can } = useRole();
   return (
     <div className="space-y-4">
-      <NotifyCard />
-      <ExportLog />
+      {hasPerm(SETTINGS_PAGE_PERMS.lead_exports) && <NotifyCard />}
+      {can("exports.log") && <ExportLog />}
     </div>
   );
 }

@@ -20,9 +20,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCancelMessageBatch, useMessageBatch, useMessageChannels, useMessages } from "@/hooks/use-messages";
 import { apiErrorMessage } from "@/lib/api";
 import { formatDateTime, formatDue } from "@/lib/leads-format";
-import { formatClock, formatDuration } from "@/lib/messages";
+import { formatClock, formatDuration, startedBy } from "@/lib/messages";
 import { cn } from "@/lib/utils";
 import type { Message, MessageBatch, MessageStatus } from "@/types/messages";
+import { firstTab, type SendTab } from "@/lib/sends";
+import { DoneLine, SendTabs, SkippedList, TypedInBadge } from "./send-parts";
 
 const STATUS_VARIANT: Record<MessageStatus, "outline" | "brand" | "secondary" | "destructive" | "warning"> = {
   queued: "outline",
@@ -66,10 +68,13 @@ function DeliveryTick({ message }: { message: Message }) {
   );
 }
 
-/** Who started a send: a person, or the morning payment reminder. */
-function startedBy(batch: MessageBatch) {
-  return batch.created_by == null ? "Payment reminder (automatic)" : (batch.created_by_name ?? "someone");
-}
+/** A message's tab: its status, "sending" counted with the waiting ones. */
+const TAB_STATUS: Partial<Record<SendTab, MessageStatus>> = {
+  sent: "sent",
+  queued: "queued",
+  failed: "failed",
+  cancelled: "cancelled",
+};
 
 /** The provider's raw answer, for checking. */
 function Details({ message }: { message: Message }) {
@@ -149,18 +154,29 @@ function Progress({ batch, reports }: { batch: MessageBatch; reports: boolean })
 function BatchBody({ id }: { id: number }) {
   const batchQ = useMessageBatch(id);
   const batch = batchQ.data;
-  const [show, setShow] = useState<"failed" | "all">("failed");
   const running = batch?.status === "running";
-  const messagesQ = useMessages(
-    { batch: id, page_size: 100, ...(show === "failed" ? { status: "failed" as const } : {}) },
-    batch != null,
-  );
+  const c = batch?.counts;
+  const tabCounts: Partial<Record<SendTab, number>> = c
+    ? {
+        sent: c.sent,
+        queued: c.queued + c.sending,
+        failed: c.failed,
+        cancelled: c.cancelled,
+        skipped: batch.skipped?.length ?? 0,
+      }
+    : {};
+  // null: the first tab worth opening, until the user picks one.
+  const [picked, setPicked] = useState<SendTab | null>(null);
+  const tab = picked ?? firstTab(tabCounts, running);
+  const status = TAB_STATUS[tab];
+  const messagesQ = useMessages({ batch: id, page_size: 100, status }, batch != null && status != null);
   // Each poll of the batch refreshes who got it.
   const { refetch } = messagesQ;
   const updatedAt = batchQ.dataUpdatedAt;
+  const listed = status != null;
   useEffect(() => {
-    if (updatedAt) void refetch();
-  }, [updatedAt, refetch]);
+    if (updatedAt && listed) void refetch();
+  }, [updatedAt, listed, refetch]);
 
   const cancel = useCancelMessageBatch();
   const [askStop, setAskStop] = useState(false);
@@ -175,6 +191,8 @@ function BatchBody({ id }: { id: number }) {
   }
   const left = batch.counts.queued;
   const rows = messagesQ.data?.results ?? [];
+  const skipped = batch.skipped ?? [];
+  const counts = batch.counts;
 
   return (
     <div className="space-y-5">
@@ -182,6 +200,15 @@ function BatchBody({ id }: { id: number }) {
         By {startedBy(batch)} · {formatDue(batch.created_at)}
       </p>
       <Progress batch={batch} reports={reports} />
+      {!running && (
+        <DoneLine
+          stopped={batch.status === "cancelled"}
+          sent={counts.sent}
+          notSent={counts.failed + counts.cancelled}
+          skipped={skipped.length}
+          onSeeWho={() => setPicked(counts.failed ? "failed" : skipped.length ? "skipped" : "cancelled")}
+        />
+      )}
 
       <div className="bg-muted/40 rounded-lg border p-3 text-sm whitespace-pre-wrap">{batch.text}</div>
 
@@ -192,30 +219,29 @@ function BatchBody({ id }: { id: number }) {
       )}
 
       <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">{show === "failed" ? "Not sent" : "Everyone"}</h3>
-          <Button size="sm" variant="ghost" onClick={() => setShow((s) => (s === "failed" ? "all" : "failed"))}>
-            {show === "failed" ? "Show everyone" : "Only not sent"}
-          </Button>
-        </div>
-        {messagesQ.isLoading ? (
+        <SendTabs value={tab} onChange={setPicked} counts={tabCounts} />
+        {tab === "skipped" ? (
+          <SkippedList people={skipped} />
+        ) : messagesQ.isLoading ? (
           <Skeleton className="h-16 w-full" />
         ) : rows.length === 0 ? (
-          <p className="text-muted-foreground text-sm">{show === "failed" ? "None so far." : "Nobody yet."}</p>
+          <p className="text-muted-foreground text-sm">{running ? "None so far." : "None."}</p>
         ) : (
           <ul className="divide-y rounded-lg border">
             {rows.map((m) => (
               <li key={m.id} className="flex items-start gap-2 px-3 py-2 text-sm">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate">
+                  <p className="flex min-w-0 items-center gap-1.5">
                     {m.lead ? (
-                      <Link to={`/leads/${m.lead}`} className="font-medium hover:underline">
+                      <Link to={`/leads/${m.lead}`} className="truncate font-medium hover:underline">
                         {m.lead_name ?? `Lead ${m.lead}`}
                       </Link>
                     ) : (
-                      <span className="font-medium">{m.lead_name ?? "—"}</span>
-                    )}{" "}
-                    <span className="text-muted-foreground text-xs">{m.to_phone}</span>
+                      <TypedInBadge />
+                    )}
+                    <span className={cn("truncate text-xs", m.lead ? "text-muted-foreground" : "font-medium")}>
+                      {m.to_phone}
+                    </span>
                   </p>
                   {m.error && <p className="text-destructive text-xs">{m.error}</p>}
                   {(m.parts != null || m.cost != null) && (
@@ -236,7 +262,7 @@ function BatchBody({ id }: { id: number }) {
             ))}
           </ul>
         )}
-        {(messagesQ.data?.count ?? 0) > rows.length && (
+        {tab !== "skipped" && (messagesQ.data?.count ?? 0) > rows.length && (
           <p className="text-muted-foreground text-xs">Showing the first {rows.length}.</p>
         )}
       </div>
@@ -281,7 +307,7 @@ export function MessageBatchSheet({ id, onClose }: { id: number | null; onClose:
           <SheetTitle>{data ? `${data.channel_display} to ${data.counts.total}` : "Bulk message"}</SheetTitle>
           <SheetDescription>Sent one by one from the server; closing this doesn't stop it.</SheetDescription>
         </SheetHeader>
-        <SheetBody>{id != null && <BatchBody id={id} />}</SheetBody>
+        <SheetBody>{id != null && <BatchBody key={id} id={id} />}</SheetBody>
       </SheetContent>
     </Sheet>
   );

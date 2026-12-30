@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useAuth } from "@/context/auth";
+import { useRole } from "@/context/role";
 import { useCallBalances, useCallMinutesHistory, useMyCallMinutes } from "@/hooks/use-call-minutes";
 import { useUsers } from "@/hooks/use-users";
 import { minutesText, signedMinutesText } from "@/lib/call-minutes";
@@ -28,23 +28,25 @@ function when(iso: string) {
 }
 
 export default function CallMinutesPage() {
-  const { user } = useAuth();
-  const isStaff = !!user?.is_staff;
+  const { can } = useRole();
+  // Topping up and seeing everyone's balances and history are separate rights.
+  const canTopUp = can("minutes.top_up");
+  const seesAll = can("minutes.view_all");
   const [adding, setAdding] = useState<MinutesTarget | null | undefined>(undefined);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl leading-8 font-semibold tracking-[-0.48px]">Call minutes</h1>
-        {isStaff && (
+        {canTopUp && (
           <Button variant="brand" onClick={() => setAdding(null)}>
             <Coins /> Add minutes
           </Button>
         )}
       </div>
 
-      {isStaff ? <Balances onAdd={setAdding} /> : <MyBalance />}
-      <History isStaff={isStaff} />
+      {seesAll ? <Balances onAdd={canTopUp ? setAdding : undefined} /> : <MyBalance />}
+      <History isStaff={seesAll} />
 
       <AddMinutesDialog
         user={adding ?? null}
@@ -73,8 +75,8 @@ function MyBalance() {
   );
 }
 
-/** Admin: every active user's balance, with an Add button per person. */
-function Balances({ onAdd }: { onAdd: (target: MinutesTarget) => void }) {
+/** Every active user's balance, with an Add button per person for those who may top up. */
+function Balances({ onAdd }: { onAdd?: (target: MinutesTarget) => void }) {
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search.trim(), 300);
   const [page, setPage] = useState(1);
@@ -138,15 +140,17 @@ function Balances({ onAdd }: { onAdd: (target: MinutesTarget) => void }) {
                     )}
                   </TableCell>
                   <TableCell className="pr-6 text-right">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        onAdd({ id: u.id, name: u.name, email: u.email, balanceSeconds: u.call_seconds_balance })
-                      }
-                    >
-                      <Plus /> Add
-                    </Button>
+                    {onAdd && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          onAdd({ id: u.id, name: u.name, email: u.email, balanceSeconds: u.call_seconds_balance })
+                        }
+                      >
+                        <Plus /> Add
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               );
@@ -169,7 +173,7 @@ function Balances({ onAdd }: { onAdd: (target: MinutesTarget) => void }) {
   );
 }
 
-/** Minutes added and used. Admins see everyone's and can pick one person (?user=). */
+/** Minutes added and used. With the right to see everyone's, one person can be picked (?user=). */
 function History({ isStaff }: { isStaff: boolean }) {
   const [params, setParams] = useSearchParams();
   const userFilter = isStaff ? params.get("user") ?? "all" : "all";

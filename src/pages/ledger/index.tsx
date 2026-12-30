@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Download, PhoneCall, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, PhoneCall, Repeat, Search } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import { FilterSelect } from "@/pages/leads/components/lead-filters";
 import { LeadActionDialogs, type LeadAction, type LeadActionTarget } from "@/pages/leads/components/lead-action-dialogs";
 import { LeadSidePanel } from "@/pages/leads/components/lead-side-panel";
 import { leadsService } from "@/services/leads.service";
+import { LedgerRepeatDialog } from "./ledger-repeat-dialog";
 import type { ApiLedgerLead, ApiLedgerOption, LedgerParams } from "@/types/leads-api";
 
 type Enrolled = "all" | "no" | "yes";
@@ -93,6 +94,10 @@ export default function LedgerPage() {
   const enrolledCount = optionsQ.data?.enrolled ?? 0;
   const sheetFilters = source !== "otj";
   const canLog = can("leads.log_activity");
+  // Ledger › Repeat batch needs the same rights as Enroll.
+  const canRepeat = can("enrollment.create") && can("enrollment.manage");
+  const hasActions = canLog || (canRepeat && rows.some((r) => r.can_repeat));
+  const [repeating, setRepeating] = useState<ApiLedgerLead | null>(null);
   const [exporting, setExporting] = useState(false);
 
   /** Downloads what the filters and search show, as Excel. */
@@ -241,7 +246,7 @@ export default function LedgerPage() {
                 <TableHead>Call status</TableHead>
                 <TableHead>Remarks</TableHead>
                 <TableHead>Enrollment</TableHead>
-                {canLog && <TableHead className="w-0" />}
+                {hasActions && <TableHead className="w-0" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -306,18 +311,33 @@ export default function LedgerPage() {
                         </TableCell>
                       </>
                     )}
-                    {canLog && (
+                    {hasActions && (
                       <TableCell onClick={(e) => e.stopPropagation()}>
-                        <Button
-                          size="icon"
-                          variant="outline"
-                          className="size-8"
-                          title="Log call"
-                          aria-label={`Log call with ${lead.full_name}`}
-                          onClick={() => act("log_call", target(lead))}
-                        >
-                          <PhoneCall />
-                        </Button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          {canRepeat && lead.can_repeat && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 whitespace-nowrap"
+                              title="Enrolled before the CRM: repeat a batch for free"
+                              onClick={() => setRepeating(lead)}
+                            >
+                              <Repeat /> Repeat batch
+                            </Button>
+                          )}
+                          {canLog && (
+                            <Button
+                              size="icon"
+                              variant="outline"
+                              className="size-8"
+                              title="Log call"
+                              aria-label={`Log call with ${lead.full_name}`}
+                              onClick={() => act("log_call", target(lead))}
+                            >
+                              <PhoneCall />
+                            </Button>
+                          )}
+                        </div>
                       </TableCell>
                     )}
                   </TableRow>
@@ -373,6 +393,8 @@ export default function LedgerPage() {
           if (panelLead && String(panelLead.apiId) === id) act(a, panelLead);
         }}
       />
+
+      <LedgerRepeatDialog lead={repeating} onClose={() => setRepeating(null)} />
 
       <LeadActionDialogs
         action={action}

@@ -1,4 +1,16 @@
-import { Download, Eye, GraduationCap, MessageCircle, Pencil, Phone, Plus, Search, Trash2, Wallet } from "lucide-react";
+import {
+  ArrowRightLeft,
+  Download,
+  Eye,
+  GraduationCap,
+  MessageCircle,
+  Pencil,
+  Phone,
+  Plus,
+  Search,
+  Trash2,
+  Wallet,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -19,6 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAuth } from "@/context/auth";
 import { useRole } from "@/context/role";
+import { useWorkspace } from "@/context/workspace";
 import { useSendableChannels } from "@/hooks/use-messages";
 import { useStudents } from "@/hooks/use-students";
 import { useTicks } from "@/hooks/use-ticks";
@@ -29,6 +42,7 @@ import { telHref, whatsappHref } from "@/lib/phone";
 import { studentsService } from "@/services/students.service";
 import type { ApiStudent, ApiStudentStatus } from "@/types/leads-api";
 import { PaymentDialog } from "../leads/components/enrollment-dialogs";
+import { TransferDialog } from "../leads/components/transfer-dialog";
 import { DeleteStudentDialog } from "./delete-student-dialog";
 import { StudentDetailSheet } from "./student-detail-sheet";
 import { EditStudentDialog, StudentFormDialog } from "./student-form-dialog";
@@ -55,9 +69,14 @@ export default function StudentsPage() {
   const canEdit = hasPerm("student.change_student");
   const canPay = useRole().can("payment.record");
   const canDelete = hasPerm("student.delete_student");
-  // Ticks show for anyone who can email or message the ticked students.
+  const { can } = useRole();
+  const { workspaces } = useWorkspace();
   const canMessage = useSendableChannels().length > 0;
-  const canEmail = useRole().can("email.send") || canMessage;
+  // Moving a student needs its own right, and another workspace to move to.
+  const canMove = can("students.transfer") && workspaces.length > 1;
+  // Ticks show for anyone who can email, message or move the ticked students.
+  const canTick = can("email.send") || canMessage || canMove;
+  const [moving, setMoving] = useState<{ id: number; name: string }[]>([]);
   const [deleting, setDeleting] = useState<ApiStudent | null>(null);
   const [paying, setPaying] = useState<{ lead: number; name: string } | null>(null);
   const [editId, setEditId] = useState<number | null>(null);
@@ -100,7 +119,7 @@ export default function StudentsPage() {
       return st?.lead != null ? [{ id: st.lead, name: st.full_name, email: st.email }] : [];
     });
   }, [fetched, rows, ticks.ids]);
-  const cols = canEmail ? 7 : 6;
+  const cols = canTick ? 7 : 6;
 
   async function selectAll() {
     setSelectingAll(true);
@@ -188,7 +207,7 @@ export default function StudentsPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              {canEmail && (
+              {canTick && (
                 <TableHead className="w-10 pl-4">
                   <TickAllBox ticks={ticks} ids={rows.map((r) => r.id)} label="Tick all students on this page" />
                 </TableHead>
@@ -225,7 +244,7 @@ export default function StudentsPage() {
                 data-state={ticks.has(s.id) ? "selected" : undefined}
                 onClick={() => setDetailId(s.id)}
               >
-                {canEmail && (
+                {canTick && (
                   <TableCell className="pl-4" onClick={(e) => e.stopPropagation()}>
                     <TickBox ticks={ticks} id={s.id} label={`Tick ${s.full_name}`} />
                   </TableCell>
@@ -282,6 +301,14 @@ export default function StudentsPage() {
                         },
                       { key: "view", label: "View", icon: <Eye />, onSelect: () => setDetailId(s.id), inline: "menu", separator: true },
                       canEdit && { key: "edit", label: "Edit", icon: <Pencil />, onSelect: () => setEditId(s.id), inline: "menu" },
+                      canMove &&
+                        s.lead != null && {
+                          key: "move",
+                          label: "Move to another workspace",
+                          icon: <ArrowRightLeft />,
+                          onSelect: () => setMoving([{ id: s.id, name: s.full_name }]),
+                          inline: "menu",
+                        },
                       canDelete && {
                         key: "delete",
                         label: "Delete",
@@ -321,7 +348,34 @@ export default function StudentsPage() {
       >
         <BulkEmailButton target="students" ids={ticks.ids} people={people} onSent={ticks.clear} />
         <BulkMessageButtons target="students" ids={ticks.ids} onSent={ticks.clear} />
+        {canMove && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              // A student without a lead can't move; the server refuses the whole list with one.
+              const byId = new Map([...fetched, ...rows].map((r) => [r.id, r]));
+              const picked = ticks.ids.flatMap((id) => {
+                const st = byId.get(id);
+                return st?.lead != null ? [{ id, name: st.full_name }] : [];
+              });
+              const left = ticks.ids.length - picked.length;
+              if (left > 0) toast.info(`${left} ticked ${left === 1 ? "student has" : "students have"} no lead and can't move.`);
+              setMoving(picked);
+            }}
+          >
+            <ArrowRightLeft /> Move to another workspace
+          </Button>
+        )}
       </BulkBar>
+      <TransferDialog
+        open={moving.length > 0}
+        students={moving}
+        onClose={() => setMoving([])}
+        onMoved={() => {
+          if (moving.length > 1) ticks.clear();
+        }}
+      />
 
       <StudentFormDialog open={formOpen} onClose={() => setFormOpen(false)} />
       <EditStudentDialog studentId={editId} onClose={() => setEditId(null)} />

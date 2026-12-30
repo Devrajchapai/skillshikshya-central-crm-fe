@@ -440,6 +440,7 @@ const NOTE_LINK = "text-foreground font-medium hover:underline";
 /** Where the money of this enrollment sits: repeat, OTJ, changed course. */
 function EnrollmentNotes({ enrollment: e, credits }: { enrollment: ApiEnrollment; credits: number }) {
   const notes: ReactNode[] = [];
+  if (e.ledger_repeat) notes.push(<>Enrolled before the CRM · free repeat seat</>);
   if (e.is_repeat && e.repeat_of != null) {
     notes.push(
       <>
@@ -546,7 +547,9 @@ export function EnrollmentCard({
     leadId != null &&
     !enrollment.changed_to &&
     (canSit(enrollment) || !courseChangeBlock(enrollment));
-  const canRepeat = canManage && leadId != null && !isRepeat && canSit(enrollment);
+  // A Ledger repeat seat has no first enrollment here, so it is the one to repeat from.
+  const canRepeat =
+    canManage && leadId != null && (!isRepeat || !!enrollment.ledger_repeat) && canSit(enrollment);
   const sections: Section[] = [
     ...(noMoney ? [] : (["fee"] as const)),
     ...(can("payment.view") && !noMoney ? (["payments"] as const) : []),
@@ -1009,6 +1012,7 @@ function listMoney(e: ApiEnrollment) {
   }
   if (e.changed_to) return `Changed to ${e.changed_to.course_name}`;
   if (!canSit(e)) return label(e.status);
+  if (e.ledger_repeat) return "Enrolled before the CRM";
   if (e.is_repeat) return `Fee on ${e.repeat_of_batch_name ?? "first enrollment"}`;
   if (e.join_type === "otj") return "Paid by partner";
   if (remaining > 0) return `${formatNPR(remaining)} left`;

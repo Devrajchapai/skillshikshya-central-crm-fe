@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/states/error-state";
+import { useRole } from "@/context/role";
 import { useWorkspace } from "@/context/workspace";
 import {
   useAddWorkspace,
@@ -53,8 +54,12 @@ function summary(ws: ManagedWorkspace) {
 
 const NO_COPY = "none";
 
-/** Settings › Workspaces: add, rename, reorder and delete workspaces (admins). */
+/** Settings › Workspaces: add, rename, reorder and delete workspaces, each with its own right. */
 export function WorkspacesSettingsPanel() {
+  const { can } = useRole();
+  const canAdd = can("workspaces.add");
+  const canChange = can("workspaces.change");
+  const canRemove = can("workspaces.delete");
   const query = useManagedWorkspaces();
   const { workspace: open } = useWorkspace();
   const reorder = useReorderWorkspaces();
@@ -94,13 +99,15 @@ export function WorkspacesSettingsPanel() {
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
         <CardTitle>Workspaces</CardTitle>
-        <Button size="sm" variant="brand" onClick={() => setAdding(true)}>
-          <Plus /> Add workspace
-        </Button>
+        {canAdd && (
+          <Button size="sm" variant="brand" onClick={() => setAdding(true)}>
+            <Plus /> Add workspace
+          </Button>
+        )}
       </CardHeader>
       <CardContent className="divide-y p-0">
         {list.map((ws, i) => {
-          const canDelete = !ws.blocked_reason && ws.id !== open?.id;
+          const canDelete = canRemove && !ws.blocked_reason && ws.id !== open?.id;
           return (
             <div key={ws.id} className="flex items-center gap-3 px-6 py-3">
               <div className="min-w-0 flex-1">
@@ -112,38 +119,42 @@ export function WorkspacesSettingsPanel() {
                 <p className="text-muted-foreground truncate text-xs">{summary(ws)}</p>
               </div>
               <div className="flex shrink-0 items-center gap-0.5">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8"
-                  title="Move up"
-                  aria-label={`Move ${ws.name} up`}
-                  disabled={i === 0 || reorder.isPending}
-                  onClick={() => move(i, -1)}
-                >
-                  <ArrowUp />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8"
-                  title="Move down"
-                  aria-label={`Move ${ws.name} down`}
-                  disabled={i === list.length - 1 || reorder.isPending}
-                  onClick={() => move(i, 1)}
-                >
-                  <ArrowDown />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8"
-                  title="Rename"
-                  aria-label={`Rename ${ws.name}`}
-                  onClick={() => setRenaming(ws)}
-                >
-                  <Pencil />
-                </Button>
+                {canChange && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8"
+                      title="Move up"
+                      aria-label={`Move ${ws.name} up`}
+                      disabled={i === 0 || reorder.isPending}
+                      onClick={() => move(i, -1)}
+                    >
+                      <ArrowUp />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8"
+                      title="Move down"
+                      aria-label={`Move ${ws.name} down`}
+                      disabled={i === list.length - 1 || reorder.isPending}
+                      onClick={() => move(i, 1)}
+                    >
+                      <ArrowDown />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8"
+                      title="Rename"
+                      aria-label={`Rename ${ws.name}`}
+                      onClick={() => setRenaming(ws)}
+                    >
+                      <Pencil />
+                    </Button>
+                  </>
+                )}
                 {canDelete && (
                   <Button
                     variant="ghost"

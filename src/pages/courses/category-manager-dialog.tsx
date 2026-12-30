@@ -28,6 +28,7 @@ import {
   useDeleteCourseCategory,
   useUpdateCourseCategory,
 } from "@/hooks/use-courses";
+import { useRole } from "@/context/role";
 import type { CourseCategory } from "@/types";
 
 interface EditorState {
@@ -47,6 +48,10 @@ export function CategoryManagerDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { can } = useRole();
+  const canAdd = can("course_categories.add");
+  const canChange = can("course_categories.change");
+  const canDelete = can("course_categories.delete");
   const categoriesQ = useCourseCategories(open);
   const create = useCreateCourseCategory();
   const update = useUpdateCourseCategory();
@@ -101,29 +106,35 @@ export function CategoryManagerDialog({
                   >
                     {cat.is_active ? "Active" : "Inactive"}
                   </span>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="size-8"
-                    onClick={() =>
-                      setEditor({
-                        row: cat,
-                        name: cat.name,
-                        description: cat.description ?? "",
-                        is_active: cat.is_active,
-                      })
-                    }
-                  >
-                    <Pencil className="size-4" />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="size-8"
-                    onClick={() => setDeleting(cat)}
-                  >
-                    <Trash2 className="text-destructive size-4" />
-                  </Button>
+                  {canChange && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-8"
+                      aria-label={`Edit ${cat.name}`}
+                      onClick={() =>
+                        setEditor({
+                          row: cat,
+                          name: cat.name,
+                          description: cat.description ?? "",
+                          is_active: cat.is_active,
+                        })
+                      }
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                  )}
+                  {canDelete && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-8"
+                      aria-label={`Delete ${cat.name}`}
+                      onClick={() => setDeleting(cat)}
+                    >
+                      <Trash2 className="text-destructive size-4" />
+                    </Button>
+                  )}
                 </div>
               </div>
             ))
@@ -132,13 +143,11 @@ export function CategoryManagerDialog({
           )}
         </div>
 
-        <Button
-          variant="outline"
-          onClick={() => setEditor(emptyEditor)}
-          disabled={editor != null}
-        >
-          <Plus /> New category
-        </Button>
+        {canAdd && (
+          <Button variant="outline" onClick={() => setEditor(emptyEditor)} disabled={editor != null}>
+            <Plus /> New category
+          </Button>
+        )}
 
         {/* create / edit */}
         <Dialog open={editor != null} onOpenChange={(o) => !o && setEditor(null)}>

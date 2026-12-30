@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Download, MoreHorizontal, PhoneCall, Receipt, Repeat, Search, Shuffle } from "lucide-react";
+import { ArrowRightLeft, Download, MoreHorizontal, PhoneCall, Receipt, Repeat, Search, Shuffle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -19,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRole } from "@/context/role";
+import { useWorkspace } from "@/context/workspace";
 import { useBatchSheet, useBatchStudents } from "@/hooks/use-batches";
 import { useSendableChannels } from "@/hooks/use-messages";
 import { type Ticks, useTicks } from "@/hooks/use-ticks";
@@ -32,6 +33,7 @@ import { ChangeDialog } from "@/pages/leads/components/change-dialog";
 import { PaymentDialog } from "@/pages/leads/components/enrollment-dialogs";
 import { LogCallDialog } from "@/pages/leads/components/log-call-dialog";
 import { RepeatDialog } from "@/pages/leads/components/repeat-dialog";
+import { TransferDialog } from "@/pages/leads/components/transfer-dialog";
 import type { BatchSheetRow, BatchStudentRow, CourseBatch, SheetPaidStatus } from "@/types";
 
 const STATUS_STYLE: Record<SheetPaidStatus, { pill: string; bar: string }> = {
@@ -150,16 +152,22 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
     return map;
   }, [studentsQ.data]);
   const { can } = useRole();
+  const { workspaces } = useWorkspace();
+  // Only the student moves: the enrollment, payments and this seat stay here.
+  const canMove = can("students.transfer") && workspaces.length > 1;
+  const [moving, setMoving] = useState<{ id: number; name: string }[]>([]);
   const actions: RowActions = {
     pay: can("payment.record") && money ? (lead, enrollment) => setPaying({ lead, enrollment }) : undefined,
     change: can("enrollment.manage") ? setChanging : undefined,
     repeat: can("enrollment.manage")
       ? (r, home) => setRepeating({ lead: r.lead, enrollment: home, name: r.name })
       : undefined,
+    move: canMove ? (r) => setMoving([{ id: r.lead, name: r.name }]) : undefined,
   };
   // Ticked rows (by enrollment) for the bulk bar; they clear when the filters change.
   const canMessage = useSendableChannels().length > 0;
   const canEmail = can("email.send") || canMessage;
+  const canTick = canEmail || canMove;
   const ticks = useTicks<number>({ status, owing, search });
   const people = useMemo(() => {
     const byEnrollment = new Map(
@@ -199,7 +207,7 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
   const count = sheet.totals.count;
   const label = batch.batch_number ? `Batch ${batch.batch_number}` : (batch.code ?? batch.name);
   const shownIds = [...students, ...extraGroups.flatMap((g) => groups[g]), ...paused].map((r) => r.enrollment);
-  const tick = canEmail ? ticks : undefined;
+  const tick = canTick ? ticks : undefined;
 
   function closeRepeat() {
     setRepeating(null);
@@ -397,7 +405,7 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
         </section>
       )}
 
-      {canEmail && (
+      {canTick && (
         <BulkBar
           ticks={ticks}
           selectAll={
@@ -406,10 +414,36 @@ export function BatchSheet({ batch }: { batch: CourseBatch }) {
               : undefined
           }
         >
-          <BulkEmailButton target="enrollments" ids={ticks.ids} people={people} onSent={ticks.clear} />
-          <BulkMessageButtons target="enrollments" ids={ticks.ids} onSent={ticks.clear} />
+          {canEmail && (
+            <>
+              <BulkEmailButton target="enrollments" ids={ticks.ids} people={people} onSent={ticks.clear} />
+              <BulkMessageButtons target="enrollments" ids={ticks.ids} onSent={ticks.clear} />
+            </>
+          )}
+          {canMove && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                // By lead (every row has one); a student ticked twice (repeat rows) moves once.
+                const byLead = new Map(people.map((p) => [p.id, { id: p.id, name: p.name }]));
+                setMoving([...byLead.values()]);
+              }}
+            >
+              <ArrowRightLeft /> Move to another workspace
+            </Button>
+          )}
         </BulkBar>
       )}
+      <TransferDialog
+        open={moving.length > 0}
+        leads={moving}
+        asStudents
+        onClose={() => setMoving([])}
+        onMoved={() => {
+          if (moving.length > 1) ticks.clear();
+        }}
+      />
 
       <PaymentDialog
         open={paying != null}
@@ -448,6 +482,8 @@ interface RowActions {
   change?: (row: BatchSheetRow) => void;
   /** Repeat in another batch; `home` is the enrollment that holds the seat. */
   repeat?: (row: BatchSheetRow, home: number) => void;
+  /** Move the student to another workspace; the seat stays on this sheet. */
+  move?: (row: BatchSheetRow) => void;
 }
 
 function SheetTable({
@@ -478,7 +514,7 @@ function SheetTable({
       </div>
     );
   }
-  const hasActions = !!(actions.pay || actions.change || actions.repeat);
+  const hasActions = !!(actions.pay || actions.change || actions.repeat || actions.move);
   const th = "bg-muted/70 text-muted-foreground px-3 py-2.5 text-left text-xs font-semibold whitespace-nowrap";
   const td = "px-3 py-2.5 align-top";
   return (
@@ -541,7 +577,8 @@ function SheetTable({
                   {it?.join_type && <JoinBadge joinType={it.join_type} />}
                   {isRepeat && <RepeatBadge />}
                   {r.from_batch_name && <Badge variant="warning">From {r.from_batch_name}</Badge>}
-                  {isRepeat && it?.home_batch_name && (
+                  {isRepeat && it?.ledger_repeat && <span>Enrolled before the CRM</span>}
+                  {isRepeat && !it?.ledger_repeat && it?.home_batch_name && (
                     <Link to={`/enrollments/${home}`} className="hover:underline">
                       Fee on {it.home_batch_name}
                     </Link>
@@ -628,7 +665,7 @@ function SheetTable({
               {hasActions && (
                 <td className={cn(td, "whitespace-nowrap")}>
                   <div className="flex items-center justify-end gap-1">
-                    {actions.pay && !isOtj && m.left > 0 && (
+                    {actions.pay && !isOtj && !it?.ledger_repeat && m.left > 0 && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -638,7 +675,7 @@ function SheetTable({
                         <Receipt /> Record payment
                       </Button>
                     )}
-                    {(actions.change || (actions.repeat && !isOtj)) && (
+                    {(actions.change || (actions.repeat && !isOtj) || actions.move) && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button size="icon" variant="ghost" className="size-7" aria-label={`Actions for ${r.name}`}>
@@ -654,6 +691,11 @@ function SheetTable({
                           {actions.repeat && !isOtj && (
                             <DropdownMenuItem onSelect={() => actions.repeat?.(r, home)}>
                               <Repeat className="size-4" /> Repeat this batch
+                            </DropdownMenuItem>
+                          )}
+                          {actions.move && (
+                            <DropdownMenuItem onSelect={() => actions.move?.(r)}>
+                              <ArrowRightLeft className="size-4" /> Move to another workspace
                             </DropdownMenuItem>
                           )}
                         </DropdownMenuContent>

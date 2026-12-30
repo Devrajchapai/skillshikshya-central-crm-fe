@@ -1,5 +1,6 @@
 import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,8 +11,10 @@ import {
 } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAuth } from "@/context/auth";
+import { useRole } from "@/context/role";
 import { useMessageBatches, useSendableChannels } from "@/hooks/use-messages";
 import { formatClock, openBatchProgress } from "@/lib/messages";
+import { EmailBatchSheet } from "./email-batch-sheet";
 import { MessageBatchSheet } from "./message-batch-sheet";
 
 type Skipped = { title: string; people: { id: number; name: string; reason: string }[] };
@@ -22,20 +25,25 @@ type Skipped = { title: string; people: { id: number; name: string; reason: stri
  */
 export function MessageHost() {
   const [batchId, setBatchId] = useState<number | null>(null);
+  const [emailBatchId, setEmailBatchId] = useState<number | null>(null);
   const [skipped, setSkipped] = useState<Skipped | null>(null);
   useEffect(() => {
     const open = (e: Event) => setBatchId((e as CustomEvent<number>).detail);
+    const openEmail = (e: Event) => setEmailBatchId((e as CustomEvent<number>).detail);
     const who = (e: Event) => setSkipped((e as CustomEvent<Skipped>).detail);
     window.addEventListener("message-batch:open", open);
+    window.addEventListener("email-batch:open", openEmail);
     window.addEventListener("message-batch:skipped", who);
     return () => {
       window.removeEventListener("message-batch:open", open);
+      window.removeEventListener("email-batch:open", openEmail);
       window.removeEventListener("message-batch:skipped", who);
     };
   }, []);
   return (
     <>
       <MessageBatchSheet id={batchId} onClose={() => setBatchId(null)} />
+      <EmailBatchSheet id={emailBatchId} onClose={() => setEmailBatchId(null)} />
       <Dialog open={skipped != null} onOpenChange={(o) => !o && setSkipped(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -60,12 +68,13 @@ export function MessageHost() {
 
 /**
  * "Sending…" in the header while bulk SMS / WhatsApp sends run: the user's
- * own; for admins every one, the automatic payment reminders too, so they can
- * be stopped.
+ * own; for admins and those who may stop anyone's send, every one, the
+ * automatic payment reminders too, so they can be stopped.
  */
 export function SendingChip() {
   const { user } = useAuth();
-  const staff = !!user?.is_staff;
+  const { can } = useRole();
+  const staff = !!user?.is_staff || can("messages.stop_any");
   const sendable = useSendableChannels();
   const q = useMessageBatches(
     { ...(staff ? {} : { mine: true }), status: "running", page_size: 20 },
@@ -99,7 +108,10 @@ export function SendingChip() {
                   {(staff || b.created_by == null) && (
                     <span className="text-muted-foreground text-xs">
                       {" "}
-                      · {b.created_by == null ? "Payment reminder" : (b.created_by_name ?? "someone")}
+                      ·{" "}
+                      {b.source === "reminder" || b.created_by == null
+                        ? "Payment reminder"
+                        : (b.created_by_name ?? "someone")}
                     </span>
                   )}
                   <span className="text-muted-foreground block truncate text-xs">
@@ -111,6 +123,11 @@ export function SendingChip() {
             );
           })}
         </ul>
+        <div className="mt-1 border-t pt-1">
+          <Link to="/sends" className="hover:bg-accent block rounded-md px-2 py-1.5 text-sm font-medium">
+            All sends
+          </Link>
+        </div>
       </PopoverContent>
     </Popover>
   );
