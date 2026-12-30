@@ -354,6 +354,8 @@ export interface BatchStudentRow {
   section?: BatchSection;
   is_repeat?: boolean;
   repeat_of?: number | null;
+  /** A free repeat seat of someone who enrolled before the CRM: no home batch, no money. */
+  ledger_repeat?: boolean;
   /** The enrollment that holds the fee: the row's own, or a repeat seat's first enrollment. */
   home_enrollment?: number;
   home_batch?: number | null;

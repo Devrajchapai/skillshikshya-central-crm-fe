@@ -51,6 +51,7 @@ import type {
   ApiTransferResult,
   ApiChangeCourseBody,
   ApiChangeCourseParams,
+  ApiLedgerRepeatBody,
   ApiRepeatBody,
 } from "@/types/leads-api";
 import type { ApiInvoice } from "@/types/invoices";
@@ -866,6 +867,22 @@ export function useAddRepeat(leadId?: number) {
   });
 }
 
+/**
+ * Ledger › Repeat batch: a free repeat seat for someone who enrolled before the CRM.
+ * They become a student, so they leave the Ledger list. Errors are left to the dialog.
+ */
+export function useLedgerRepeat() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ leadId, body }: { leadId: number; body: ApiLedgerRepeatBody }) =>
+      leadsService.ledgerRepeat(leadId, body),
+    onSuccess: (data) => {
+      toast.success("Repeat seat added", { description: data.current_batch_name ?? data.batch_name ?? undefined });
+      for (const key of SEAT_MONEY_KEYS) void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+}
+
 /** What Change course would do with the money; refetched as the dialog changes. */
 export function useChangeCoursePreview(leadId?: number, id?: number, params?: ApiChangeCourseParams | null) {
   return useQuery({
@@ -1119,13 +1136,26 @@ export function useImportLeads() {
 
 /* ------------------------------------------------- moving to a workspace */
 
-/** What moving these leads to the workspace would do (a dry run). */
-export function useTransferPreview(ids: number[], workspace: string | null, enabled = true) {
+/**
+ * What moving these leads and students to the workspace would do (a dry run).
+ * The rows come back by lead id, students included.
+ */
+export function useTransferPreview(
+  picked: { leads: number[]; students: number[] },
+  workspace: string | null,
+  enabled = true,
+) {
+  const { leads, students } = picked;
   return useQuery({
-    queryKey: ["lead-transfer", workspace, ids],
-    enabled: enabled && workspace != null && ids.length > 0,
+    queryKey: ["lead-transfer", workspace, leads, students],
+    enabled: enabled && workspace != null && leads.length + students.length > 0,
     queryFn: () =>
-      leadsService.transfer({ leads: ids, workspace: workspace!, dry_run: true }) as Promise<ApiTransferPreview>,
+      leadsService.transfer({
+        ...(leads.length ? { leads } : {}),
+        ...(students.length ? { students } : {}),
+        workspace: workspace!,
+        dry_run: true,
+      }) as Promise<ApiTransferPreview>,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -1139,7 +1169,19 @@ export function useTransferLeads() {
     mutationFn: (body: { leads: number[]; workspace: string; counselor?: number | null; note: string }) =>
       leadsService.transfer(body) as Promise<ApiTransferResult>,
     onSuccess: () => {
-      for (const key of ["leads", "lead", "my-new-leads", "followups", "enquiries", "reports", "calls"]) {
+      // A moved student leaves the Students page and the batch sheets of this workspace too.
+      for (const key of [
+        "leads",
+        "lead",
+        "my-new-leads",
+        "followups",
+        "enquiries",
+        "reports",
+        "calls",
+        "students",
+        "student",
+        "course-batches",
+      ]) {
         void qc.invalidateQueries({ queryKey: [key] });
       }
     },

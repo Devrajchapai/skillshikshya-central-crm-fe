@@ -11,6 +11,7 @@ import { Chip } from "@/components/chips";
 import { EmailFields, type EmailValue } from "@/components/email/email-fields";
 import { variableLabel } from "@/components/email/variable-node";
 import { EmailPreviewFrame } from "@/components/email/email-preview-frame";
+import { ExtraRecipientsField } from "@/components/messages/extra-recipients-field";
 import { VariableText } from "@/components/email/variable-text";
 import {
   AlertDialog,
@@ -49,7 +50,9 @@ import {
   useSendBulkEmail,
   useSendLeadEmail,
 } from "@/hooks/use-email";
-import { apiErrorMessage } from "@/lib/api";
+import { apiErrorMessage, fieldErrorsOf } from "@/lib/api";
+import { hasExtra } from "@/lib/messages";
+import { extraBlocks } from "@/lib/sends";
 import { cn } from "@/lib/utils";
 import type { BulkEmailTargets, EmailTemplate } from "@/types/email";
 
@@ -250,13 +253,16 @@ function Composer({
   const [askClose, setAskClose] = useState<null | (() => void)>(null);
   const [replaceWith, setReplaceWith] = useState<EmailTemplate | null>(null);
   const [askSend, setAskSend] = useState(false);
+  /** "Also send to": addresses typed in besides the people picked (bulk only). */
+  const [extra, setExtra] = useState("");
+  const [extraError, setExtraError] = useState("");
 
   const templatesQ = useEmailTemplates(can("email.templates.view"));
   const templates = templatesQ.data ?? [];
   const template = templates.find((t) => t.id === templateId);
   const previewLead = single ? lead : (withEmail[previewAt] ?? lead);
   const preview = useEmailPreview(text.subject, text.body, previewLead?.id ?? null);
-  const check = useBulkEmailCheck(targets, text.subject, text.body, !single);
+  const check = useBulkEmailCheck(targets, text.subject, text.body, bulk ? extra : "", !single);
   const sendOne = useSendLeadEmail();
   const sendMany = useSendBulkEmail();
   const sending = sendOne.isPending || sendMany.isPending;
@@ -265,12 +271,20 @@ function Composer({
   const dirty = written && (text.subject !== baseline.subject || text.body !== baseline.body);
   const unknown = preview.data?.unknown ?? [];
   const reach = single ? 1 : (check.data?.sending ?? (bulk ? picked : withEmail.length));
+  // What the check says of the typed-in addresses, and its refusal (e.g. more than 50).
+  const extraCheck = hasExtra(extra) ? check.data?.extra_emails : undefined;
+  const shownExtraError = hasExtra(extra) ? extraError || fieldErrorsOf(check.error).extra_emails : undefined;
+  const typedGoing = extraCheck?.sending.length ?? 0;
+  const pickedGoing = reach - typedGoing;
+  const reachText = typedGoing > 0 ? `${reach} ${reach === 1 ? "person" : "people"}` : `${reach} ${plural(reach)}`;
   const address = single ? (choices.length > 0 ? to : lead.email || to.trim()) : "";
   const canSend =
     text.subject.trim() !== "" &&
     text.body !== "" &&
     unknown.length === 0 &&
-    (single ? isEmail(address) : reach > 0 && (!bulk || check.data != null)) &&
+    (single
+      ? isEmail(address)
+      : reach > 0 && (!bulk || check.data != null) && !extraBlocks(extra, extraCheck, shownExtraError)) &&
     !sending;
 
   function guard(then: () => void) {
@@ -298,12 +312,18 @@ function Composer({
         onSent?.();
         onClose();
       },
-      onError: (e: unknown) => toast.error(apiErrorMessage(e, "Could not send the email")),
+      onError: (e: unknown) => {
+        const fields = fieldErrorsOf(e);
+        if (fields.extra_emails) {
+          setExtraError(fields.extra_emails);
+          setAskSend(false);
+        } else toast.error(fields.leads || apiErrorMessage(e, "Could not send the email"));
+      },
     };
     if (single) {
       const sendTo = choices.length > 0 ? (to === lead.email ? undefined : to) : lead.email ? undefined : to.trim();
       sendOne.mutate({ leadId: lead.id, ...body, to: sendTo }, done);
-    } else sendMany.mutate({ ...targets, ...body }, done);
+    } else sendMany.mutate({ ...targets, ...body, ...(bulk && hasExtra(extra) ? { extra_emails: extra } : {}) }, done);
   }
 
   // From a list of students the rows may not carry emails: wait for the check instead of guessing.
@@ -329,7 +349,7 @@ function Composer({
         >
           <DialogHeader className="border-b px-6 py-4">
             <DialogTitle className="truncate">
-              {single ? `Email ${lead.name}` : `Email ${picked} ${plural(picked)}`}
+              {single ? `Email ${lead.name}` : picked > 0 ? `Email ${picked} ${plural(picked)}` : "Email"}
             </DialogTitle>
             <DialogDescription className="sr-only">Write an email</DialogDescription>
           </DialogHeader>
@@ -396,7 +416,8 @@ function Composer({
                 ) : (
                   <span className="flex min-w-0 flex-wrap items-center gap-x-2">
                     <span>
-                      {reach} {plural(reach)}
+                      {pickedGoing} {plural(pickedGoing)}
+                      {typedGoing > 0 && <span className="text-muted-foreground"> + {typedGoing} typed in</span>}
                     </span>
                     {noLead.length > 0 && (
                       <Popover>
@@ -439,6 +460,25 @@ function Composer({
                   </span>
                 )}
               </div>
+
+              {bulk && (
+                <div className="flex items-start gap-3 text-sm">
+                  <span className="w-16 shrink-0" aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <ExtraRecipientsField
+                      id="email-extra"
+                      kind="email"
+                      value={extra}
+                      onChange={(v) => {
+                        setExtra(v);
+                        setExtraError("");
+                      }}
+                      check={extraCheck}
+                      error={shownExtraError}
+                    />
+                  </div>
+                </div>
+              )}
 
               {templates.length > 0 && (
                 <div className="flex items-start gap-3 text-sm">
@@ -608,9 +648,7 @@ function Composer({
       <AlertDialog open={askSend} onOpenChange={setAskSend}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              Send this email to {reach} {plural(reach)}?
-            </AlertDialogTitle>
+            <AlertDialogTitle>Send this email to {reachText}?</AlertDialogTitle>
             <AlertDialogDescription className={cn(noEmail.length + noLead.length === 0 && "sr-only")}>
               {noEmail.length + noLead.length > 0
                 ? [
@@ -665,9 +703,7 @@ export function EmailComposer({
   onClose: () => void;
   onSent?: () => void;
 }) {
-  const count = bulk
-    ? (bulk.leads?.length ?? 0) + (bulk.students?.length ?? 0) + (bulk.enrollments?.length ?? 0)
-    : leads.length;
-  if (!open || count === 0) return null;
+  // A bulk email may go to typed-in addresses only, with no one picked.
+  if (!open || (!bulk && leads.length === 0)) return null;
   return <Composer leads={leads} bulk={bulk} noun={noun} onClose={onClose} onSent={onSent} />;
 }

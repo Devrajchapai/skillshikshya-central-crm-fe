@@ -280,12 +280,26 @@ export default function LeadDetailPage() {
   }
 
   if (notFound || !lead) {
+    // Opened from an enrollment (batch sheet, Dues) that is still here: the
+    // student moved to another workspace, and their enrollments stayed behind.
+    const fromEnrollment = searchParams.get("enrollment") != null;
     return (
       <div className="flex min-h-[50dvh] flex-col items-center justify-center gap-3 text-center">
-        <h1 className="text-xl font-semibold">Lead not found</h1>
+        <h1 className="text-xl font-semibold">
+          {fromEnrollment ? "This student moved to another workspace" : "Lead not found"}
+        </h1>
         <p className="text-muted-foreground text-sm">
-          The lead <span className="font-mono">{id}</span> could not be found.{" "}
-          It may have been deleted or the link is broken.
+          {fromEnrollment ? (
+            <>
+              Their enrollments, payments and invoices stay in this workspace. Open the student from the workspace
+              they moved to.
+            </>
+          ) : (
+            <>
+              The lead <span className="font-mono">{id}</span> could not be found.{" "}
+              It may have been deleted or the link is broken.
+            </>
+          )}
         </p>
         <Button variant="outline" asChild>
           <Link to="/leads">
@@ -480,7 +494,8 @@ export default function LeadDetailPage() {
                     <Skull /> Move to Dead leads
                   </DropdownMenuItem>
                 )}
-                {can("leads.transfer") && !lead.isConverted && lead.apiId != null && (
+                {/* A student moves with the student right; the preview explains a lead it can't move. */}
+                {(lead.isConverted ? can("students.transfer") : can("leads.transfer")) && lead.apiId != null && (
                   <DropdownMenuItem onSelect={() => setAction("transfer")}>
                     <ArrowRightLeft /> Transfer to another workspace
                   </DropdownMenuItem>

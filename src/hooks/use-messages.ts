@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner";
 import { useAuth } from "@/context/auth";
 import { apiErrorMessage } from "@/lib/api";
-import { formatDuration, openBatchProgress, showSkipped, targetCount } from "@/lib/messages";
+import { formatDuration, hasExtra, openBatchProgress, showSkipped, targetCount } from "@/lib/messages";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { messagesService } from "@/services/messages.service";
 import {
@@ -62,7 +62,7 @@ export function useBulkMessageCheck(
     queryKey: ["messages", "bulk-check", debounced],
     queryFn: () => messagesService.checkBulk(parsed),
     placeholderData: keepPreviousData,
-    enabled: enabled && targetCount(parsed) > 0,
+    enabled: enabled && (targetCount(parsed) > 0 || hasExtra(parsed.extra_numbers)),
     retry: false,
   });
 }

@@ -1,12 +1,16 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiErrorMessage } from "@/lib/api";
+import { hasExtra, openEmailBatch, showSkipped } from "@/lib/messages";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { emailService } from "@/services/email.service";
 import type {
   AutoEmailSave,
   AutoEmailWords,
+  BatchEmailStatus,
+  BulkEmailBody,
   BulkEmailTargets,
+  EmailBatchListParams,
   EmailDesign,
   EmailTemplatePayload,
   EmailText,
@@ -66,14 +70,31 @@ export function useEmailPreview(subject: string, body: string, lead: number | nu
   });
 }
 
-/** Who a bulk email would reach and what is blank, as it is written. */
-export function useBulkEmailCheck(targets: BulkEmailTargets, subject: string, body: string, enabled = true) {
+/**
+ * Who a bulk email would reach and what is blank, as it is written: the people
+ * picked and the addresses typed in besides them (`extra`, as typed).
+ */
+export function useBulkEmailCheck(
+  targets: BulkEmailTargets,
+  subject: string,
+  body: string,
+  extra = "",
+  enabled = true,
+) {
   const text = useDebouncedText(subject, body, 500);
+  const typed = useDebouncedValue(extra, 500);
   return useQuery({
-    queryKey: ["email-bulk-check", targets, text.subject, text.body],
-    queryFn: () => emailService.checkBulk({ ...targets, subject: text.subject, body: text.body }),
+    queryKey: ["email-bulk-check", targets, text.subject, text.body, typed],
+    queryFn: () =>
+      emailService.checkBulk({
+        ...targets,
+        subject: text.subject,
+        body: text.body,
+        ...(hasExtra(typed) ? { extra_emails: typed } : {}),
+      }),
     placeholderData: keepPreviousData,
-    enabled: enabled && targetCount(targets) > 0,
+    enabled: enabled && (targetCount(targets) > 0 || hasExtra(typed)),
+    retry: false,
   });
 }
 
@@ -97,21 +118,59 @@ export function useSendLeadEmail() {
 export function useSendBulkEmail() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: EmailText & BulkEmailTargets) => emailService.sendBulk(body),
-    onSuccess: (data, v) => {
+    mutationFn: (body: BulkEmailBody) => emailService.sendBulk(body),
+    onSuccess: (data) => {
       const noLead = data.skipped.filter((s) => s.student).length;
       const noEmail = data.skipped.length - noLead;
-      const who = v.leads?.length && !v.students?.length && !v.enrollments?.length ? "lead" : "student";
       const left = [
         noEmail ? `${noEmail} without an email address` : "",
         noLead ? `${noLead} with no lead` : "",
       ].filter(Boolean);
-      toast.success(`Email sent to ${data.sent} ${who}${data.sent === 1 ? "" : "s"}`, {
+      const batch = data.batch;
+      toast.success(`Email sent to ${data.sent} ${data.sent === 1 ? "person" : "people"}`, {
         description: left.length ? `${left.join(" and ")} left out` : undefined,
+        duration: 10_000,
+        // The send is kept: its page says who got it, who didn't and why.
+        action: batch
+          ? { label: "See who", onClick: () => openEmailBatch(batch.id) }
+          : data.skipped.length
+            ? { label: "See who", onClick: () => showSkipped("Left out of the email", data.skipped) }
+            : undefined,
       });
       void qc.invalidateQueries({ queryKey: ["lead", "timeline"] });
       void qc.invalidateQueries({ queryKey: ["email-templates"] });
+      void qc.invalidateQueries({ queryKey: ["emails", "batches"] });
     },
+  });
+}
+
+/** Past bulk emails, newest first. */
+export function useEmailBatches(params: EmailBatchListParams, enabled = true) {
+  return useQuery({
+    queryKey: ["emails", "batches", "list", params],
+    queryFn: () => emailService.batches(params),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+/** One bulk email, asked again every 3 seconds while emails still wait. */
+export function useEmailBatch(id: number | null) {
+  return useQuery({
+    queryKey: ["emails", "batches", "one", id],
+    queryFn: () => emailService.batch(id as number),
+    enabled: id != null,
+    refetchInterval: (q) => (q.state.data?.status === "sending" ? 3_000 : false),
+  });
+}
+
+/** Who a bulk email went to, by status. */
+export function useBatchEmails(id: number | null, status: BatchEmailStatus | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ["emails", "batches", "emails", id, status],
+    queryFn: () => emailService.batchEmails(id as number, { status, page_size: 100 }),
+    placeholderData: keepPreviousData,
+    enabled: enabled && id != null,
   });
 }
 

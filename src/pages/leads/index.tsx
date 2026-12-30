@@ -498,7 +498,7 @@ export default function LeadsPage() {
                   Assign
                 </Button>
               )}
-              {can("leads.transfer") && (
+              {(can("leads.transfer") || can("students.transfer")) && (
                 <Button
                   size="sm"
                   variant="outline"

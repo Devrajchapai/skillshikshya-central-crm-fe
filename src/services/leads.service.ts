@@ -45,6 +45,7 @@ import type {
   ApiChangeCourseParams,
   ApiChangeCoursePreview,
   ApiCourseCheck,
+  ApiLedgerRepeatBody,
   ApiRepeatBody,
 } from "@/types/leads-api";
 import type { JoinType } from "@/types";
@@ -367,6 +368,12 @@ export const leadsService = {
   },
 
   /** A repeat seat in another batch of the same course: no new fee; the money stays on this one. */
+  /** Someone the old sheet shows as Enrolled sits a batch again: free, confirmed, marked as a repeat. */
+  async ledgerRepeat(leadId: number, body: ApiLedgerRepeatBody) {
+    const { data } = await api.post<ApiEnrollment>(`/leads/${leadId}/ledger-repeat/`, body);
+    return data;
+  },
+
   async addRepeat(leadId: number, id: number, body: ApiRepeatBody) {
     const { data } = await api.post<ApiEnrollment>(`/leads/${leadId}/enrollments/${id}/repeat/`, body);
     return data;

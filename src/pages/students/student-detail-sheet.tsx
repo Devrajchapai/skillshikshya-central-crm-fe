@@ -130,7 +130,7 @@ function sendable(invoices: ApiInvoice[]) {
 
 function InvoicesTab({ studentId, email }: { studentId: number; email: string | null }) {
   const { invoices, isLoading } = useStudentInvoices(studentId);
-  const { user } = useAuth();
+  const { can } = useRole();
   const send = useSendInvoices();
   const [asking, setAsking] = useState<ApiInvoice[] | null>(null);
   // Sent from here: "Sending…" until the email has gone and the row says so.
@@ -144,7 +144,8 @@ function InvoicesTab({ studentId, email }: { studentId: number; email: string | 
       </p>
     );
 
-  const canSend = Boolean(user?.is_staff);
+  // Emailing an invoice (again) is POST /invoices/{id}/resend/.
+  const canSend = can("invoices.resend");
   const notSent = sendable(invoices).filter((i) => !i.sent_at && !sending.has(i.id));
   const to = asking ? [...new Set(asking.map((i) => i.emailed_to || email).filter(Boolean))] : [];
 
@@ -368,7 +369,7 @@ export function StudentDetailSheet({
   onClose: () => void;
 }) {
   const { data: student, isLoading } = useStudent(studentId);
-  const { hasPerm, user } = useAuth();
+  const { hasPerm } = useAuth();
   const [editing, setEditing] = useState(false);
   const [emailing, setEmailing] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -431,7 +432,7 @@ export function StudentDetailSheet({
                     <Wallet /> Record payment
                   </Button>
                 )}
-                {sees.invoices && user?.is_staff && (
+                {sees.invoices && can("invoices.resend") && (
                   <EmailInvoiceButton studentId={student.id} onOpen={() => openTab("invoices")} />
                 )}
                 {student.lead != null && can("enrollment.manage") && (

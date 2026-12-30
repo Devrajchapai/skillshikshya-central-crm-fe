@@ -5,6 +5,7 @@
 
 import { createContext, useCallback, useContext, useMemo } from "react";
 import { useAuth } from "@/context/auth";
+import { SETTINGS_PAGE_PERMS, SETTINGS_VOCAB_MODELS, crudPerms } from "@/lib/rights";
 
 /** Capabilities the UI checks against. */
 export type Capability =
@@ -98,7 +99,56 @@ export type Capability =
   | "otj.members.delete"
   | "otj.payments.view"
   | "otj.payments.add"
-  | "otj.payments.void";
+  | "otj.payments.void"
+  // Former staff-only pages and buttons (frontend-permissions.md A3).
+  | "settings.storage"
+  | "settings.email"
+  | "settings.organisation"
+  | "settings.certificates"
+  | "settings.lead_exports"
+  | "settings.tidycal"
+  | "settings.fonepay"
+  | "settings.messaging"
+  | "settings.orbitchat"
+  | "emails.automatic"
+  | "emails.design"
+  | "exports.log"
+  | "minutes.view_all"
+  | "invoices.resend"
+  | "invoices.cancel"
+  | "roles.add"
+  | "roles.change"
+  | "roles.delete"
+  | "workspaces.add"
+  | "workspaces.change"
+  | "workspaces.delete"
+  | "workspaces.manage"
+  | "messages.stop_any"
+  | "students.transfer"
+  | "payment_accounts.add"
+  | "payment_accounts.change"
+  | "payment_accounts.delete"
+  | "course_categories.add"
+  | "course_categories.change"
+  | "course_categories.delete"
+  | "minutes.page" // open Call minutes: log calls, top up, or see everyone's
+  | "email.templates.page"; // open Email templates: saved emails, automatic emails or the design
+
+const ROLE_PERMS = ["auth.add_group", "auth.change_group", "auth.delete_group"];
+const WORKSPACE_PERMS = ["workspace.add_workspace", "workspace.change_workspace", "workspace.delete_workspace"];
+
+/** Any one of these shows the Settings menu (frontend-permissions.md A2). */
+const SETTINGS_ANY: string[] = [
+  ...Object.values(SETTINGS_PAGE_PERMS),
+  "lead.view_leadexport",
+  ...ROLE_PERMS,
+  ...WORKSPACE_PERMS,
+  "callminutes.view_callminutestransaction",
+  ...Object.values(SETTINGS_VOCAB_MODELS).flatMap((m) => {
+    const [app, model] = m.split(".");
+    return crudPerms(app, model);
+  }),
+];
 
 /**
  * The server permission each capability follows. "staff" means staff
@@ -115,7 +165,7 @@ const LIVE_PERMS: Record<Capability, string | string[]> = {
   "leads.archive": "lead.change_lead",
   "leads.delete": "lead.delete_lead",
   "leads.transfer": "lead.transfer_lead",
-  "leads.purge": "staff",
+  "leads.purge": "lead.purge_lead",
   "leads.log_activity": ["lead.add_leadcall", "lead.add_followup"],
   "calls.log": "lead.add_leadcall",
   "notes.view": "lead.view_leadactivity",
@@ -132,8 +182,8 @@ const LIVE_PERMS: Record<Capability, string | string[]> = {
   "money.adjust": "lead.add_adjustment",
   "reports.view": "lead.view_payment",
   "users.manage": "account.change_user",
-  "minutes.top_up": "staff",
-  "settings.view": "staff",
+  "minutes.top_up": "callminutes.add_callminutestransaction",
+  "settings.view": SETTINGS_ANY,
   "recycle_bin.view": "lead.delete_lead",
   "agents.change": "lead.change_sale_agent",
   "email.send": "lead.send_email",
@@ -159,7 +209,8 @@ const LIVE_PERMS: Record<Capability, string | string[]> = {
   "batches.view": "course.view_coursebatch",
   "teams.view": "lead.view_teamsaccount",
   "email.templates.view": "lead.view_emailtemplate",
-  "roles.view": "staff",
+  // Editing roles; the list of rights needs add or change.
+  "roles.view": ROLE_PERMS,
   "visits.view": "lead.view_visit",
   "visits.add": "lead.add_visit",
   "visits.edit": "lead.change_visit",
@@ -193,6 +244,40 @@ const LIVE_PERMS: Record<Capability, string | string[]> = {
   "otj.payments.view": "otj.view_otjpayment",
   "otj.payments.add": "otj.add_otjpayment",
   "otj.payments.void": "otj.change_otjpayment",
+  "settings.storage": SETTINGS_PAGE_PERMS.storage,
+  "settings.email": SETTINGS_PAGE_PERMS.email,
+  "settings.organisation": SETTINGS_PAGE_PERMS.organisation,
+  "settings.certificates": SETTINGS_PAGE_PERMS.certificate,
+  // The switch, or the export log under it.
+  "settings.lead_exports": [SETTINGS_PAGE_PERMS.lead_exports, "lead.view_leadexport"],
+  "settings.tidycal": SETTINGS_PAGE_PERMS.tidycal,
+  "settings.fonepay": SETTINGS_PAGE_PERMS.fonepay,
+  "settings.messaging": SETTINGS_PAGE_PERMS.messaging,
+  "settings.orbitchat": SETTINGS_PAGE_PERMS.orbitchat,
+  "emails.automatic": "global_config.change_autoemail",
+  "emails.design": "global_config.change_emaildesign",
+  "exports.log": "lead.view_leadexport",
+  "minutes.view_all": "callminutes.view_callminutestransaction",
+  "invoices.resend": "invoices.resend_invoice",
+  "invoices.cancel": "invoices.cancel_invoice",
+  "roles.add": "auth.add_group",
+  "roles.change": "auth.change_group",
+  "roles.delete": "auth.delete_group",
+  "workspaces.add": "workspace.add_workspace",
+  "workspaces.change": "workspace.change_workspace",
+  "workspaces.delete": "workspace.delete_workspace",
+  "workspaces.manage": WORKSPACE_PERMS,
+  // Everyone can stop their own send; the send's can_cancel says so.
+  "messages.stop_any": "lead.change_messagebatch",
+  "students.transfer": "student.transfer_student",
+  "payment_accounts.add": "lead.add_paymentaccount",
+  "payment_accounts.change": "lead.change_paymentaccount",
+  "payment_accounts.delete": "lead.delete_paymentaccount",
+  "course_categories.add": "course.add_coursecategory",
+  "course_categories.change": "course.change_coursecategory",
+  "course_categories.delete": "course.delete_coursecategory",
+  "minutes.page": ["lead.add_leadcall", "callminutes.add_callminutestransaction", "callminutes.view_callminutestransaction"],
+  "email.templates.page": ["lead.view_emailtemplate", "global_config.change_autoemail", "global_config.change_emaildesign"],
 };
 
 interface RoleState {

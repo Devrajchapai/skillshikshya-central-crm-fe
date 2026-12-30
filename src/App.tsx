@@ -43,6 +43,7 @@ import CertificateCheckPage from "@/pages/certificate-check";
 import FeesPage from "@/pages/fees";
 import RolesPage from "@/pages/roles";
 import SettingsPage from "@/pages/settings";
+import SendsPage from "@/pages/sends";
 import CertificateTemplatesPage from "@/pages/certificates/templates";
 import StudentsPage from "@/pages/students";
 import TeamsPage from "@/pages/teams";
@@ -67,7 +68,7 @@ export default function App() {
           <Route path="/leads" element={<RequireCaps caps="leads.view"><LeadsRoute /></RequireCaps>} />
           <Route path="/leads/new" element={<LeadFormPage />} />
           <Route path="/leads/recycle-bin" element={<RequireCaps caps="leads.delete"><RecycleBinPage /></RequireCaps>} />
-          <Route path="/email-templates" element={<RequireCaps caps="email.templates.view"><EmailTemplatesPage /></RequireCaps>} />
+          <Route path="/email-templates" element={<RequireCaps caps="email.templates.page"><EmailTemplatesPage /></RequireCaps>} />
           <Route path="/leads/email-templates" element={<Navigate to="/email-templates" replace />} />
           <Route path="/ledger" element={<RequireCaps caps="leads.view"><LedgerPage /></RequireCaps>} />
           {/* B2B */}
@@ -118,7 +119,8 @@ export default function App() {
           <Route path="/calls" element={<RequireCaps caps="calls.view"><CallsPage /></RequireCaps>} />
           <Route path="/physical-counselling" element={<RequireCaps caps="leads.view"><PhysicalCounsellingPage /></RequireCaps>} />
           <Route path="/online-counseling" element={<RequireCaps caps="leads.view"><OnlineCounselingPage /></RequireCaps>} />
-          <Route path="/call-minutes" element={<RequireCaps caps="minutes.view"><CallMinutesPage /></RequireCaps>} />
+          <Route path="/call-minutes" element={<RequireCaps caps="minutes.page"><CallMinutesPage /></RequireCaps>} />
+          <Route path="/sends" element={<RequireCaps caps="leads.view"><SendsPage /></RequireCaps>} />
           <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>

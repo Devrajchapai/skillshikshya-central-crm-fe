@@ -1,4 +1,4 @@
-import type { BulkEmailTargets } from "@/types/email";
+import type { BulkEmailTargets, SendSkipped, TypedInCheck } from "@/types/email";
 
 /** SMS goes through Easy Service, WhatsApp through Branding Beam; the CRM sends both. */
 export type MessageChannel = "sms" | "whatsapp";
@@ -94,6 +94,8 @@ export interface BulkMessageBody extends BulkMessageTargets {
   gap_max?: number;
   dry_run?: boolean;
   template?: number;
+  /** Numbers typed in besides the people picked, as typed. */
+  extra_numbers?: string;
 }
 
 /** POST /leads/bulk-message/ with dry_run. */
@@ -108,9 +110,13 @@ export interface BulkMessageCheck {
   sms_parts: number | null;
   gap: { min: number; max: number };
   estimated_seconds: number;
+  extra_numbers?: TypedInCheck;
 }
 
 export type MessageBatchStatus = "running" | "done" | "cancelled";
+
+/** By hand (bulk), or the daily payment reminders. */
+export type MessageBatchSource = "bulk" | "reminder";
 
 /** A bulk send and how far it got (GET /message-batches/{id}/). */
 export interface MessageBatch {
@@ -119,6 +125,8 @@ export interface MessageBatch {
   channel_display: string;
   status: MessageBatchStatus;
   status_display: string;
+  source: MessageBatchSource;
+  source_display: string;
   text: string;
   gap_min: number;
   gap_max: number;
@@ -128,18 +136,15 @@ export interface MessageBatch {
   counts: Record<"total" | "queued" | "sending" | "sent" | "failed" | "cancelled" | "delivered" | "read", number>;
   seconds_left: number;
   can_cancel: boolean;
+  /** The people picked who got nothing, kept with the send. */
+  skipped: MessageSkipped[];
   created_by: number | null;
   created_by_name: string | null;
   created_at: string;
   finished_at: string | null;
 }
 
-export interface MessageSkipped {
-  id: number;
-  name: string;
-  reason: string;
-  student?: boolean;
-}
+export type MessageSkipped = SendSkipped;
 
 /** POST /leads/bulk-message/ (sending). */
 export interface BulkMessageResult {
@@ -165,6 +170,7 @@ export interface MessageBatchListParams {
   mine?: boolean;
   status?: MessageBatchStatus;
   channel?: MessageChannel;
+  source?: MessageBatchSource;
   page?: number;
   page_size?: number;
 }

@@ -41,7 +41,15 @@ const SETS_ASIDE: ApiLeadActionKind[] = ["not_interested", "next_batch"];
  * Settings › Actions: what a call or follow-up ended with. Each one switched
  * on is a tab on the Leads page. The effect is set when an action is added.
  */
-export function ActionsSettingsPanel({ canManage }: { canManage: boolean }) {
+export function ActionsSettingsPanel({
+  canAdd,
+  canChange,
+  canDelete,
+}: {
+  canAdd: boolean;
+  canChange: boolean;
+  canDelete: boolean;
+}) {
   const actionsQ = useLeadActions();
   const save = useSaveLeadAction();
   const [editing, setEditing] = useState<ApiLeadAction | "new" | null>(null);
@@ -60,7 +68,7 @@ export function ActionsSettingsPanel({ canManage }: { canManage: boolean }) {
     <Card>
       <CardHeader className="flex-row items-center justify-between">
         <CardTitle className="text-base">Actions</CardTitle>
-        {canManage && (
+        {canAdd && (
           <Button variant="outline" size="sm" onClick={() => setEditing("new")}>
             <Plus /> New
           </Button>
@@ -72,7 +80,7 @@ export function ActionsSettingsPanel({ canManage }: { canManage: boolean }) {
           : actions.length === 0 && <p className="text-muted-foreground py-8 text-center text-sm">No actions yet.</p>}
         {actions.map((a, i) => (
           <div key={a.id} className="flex items-center gap-3 rounded-lg border px-3 py-2.5">
-            {canManage && (
+            {canChange && (
               <div className="flex flex-col">
                 <Button
                   variant="ghost"
@@ -108,26 +116,36 @@ export function ActionsSettingsPanel({ canManage }: { canManage: boolean }) {
             <label className="flex shrink-0 items-center gap-2 text-sm">
               <Switch
                 checked={a.show_on_leads}
-                disabled={!canManage || save.update.isPending}
+                disabled={!canChange || save.update.isPending}
                 onCheckedChange={(on) => save.update.mutate({ id: a.id, show_on_leads: on })}
                 aria-label={`Show ${a.name} on Leads`}
               />
               Show on Leads
             </label>
-            {canManage && (
+            {(canChange || canDelete) && (
               <div className="flex shrink-0 gap-1">
-                <Button variant="ghost" size="icon" className="size-8" aria-label={`Rename ${a.name}`} onClick={() => setEditing(a)}>
-                  <Pencil />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-destructive size-8"
-                  aria-label={`Delete ${a.name}`}
-                  onClick={() => setDeleting(a)}
-                >
-                  <Trash2 />
-                </Button>
+                {canChange && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    aria-label={`Rename ${a.name}`}
+                    onClick={() => setEditing(a)}
+                  >
+                    <Pencil />
+                  </Button>
+                )}
+                {canDelete && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-destructive size-8"
+                    aria-label={`Delete ${a.name}`}
+                    onClick={() => setDeleting(a)}
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
               </div>
             )}
           </div>

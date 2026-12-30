@@ -122,7 +122,11 @@ function Kpi({
 function Person({ row }: { row: DuesPerson }) {
   return (
     <>
-      <Link to={`/leads/${row.lead}`} className="font-semibold hover:underline">
+      {/* Opens the enrollment the money is on; a student moved to another workspace says so there. */}
+      <Link
+        to={`/leads/${row.lead}?tab=enrollment&enrollment=${row.enrollment}`}
+        className="font-semibold hover:underline"
+      >
         {row.name}
       </Link>
       <p className="text-muted-foreground text-xs">

@@ -25,7 +25,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { useRole } from "@/context/role";
+import { useRole, type Capability } from "@/context/role";
+import { SETTINGS_VOCAB_MODELS, crudPerms } from "@/lib/rights";
 import { useAuth } from "@/context/auth";
 import { useWorkspace } from "@/context/workspace";
 import {
@@ -117,12 +118,39 @@ const SECTIONS: { key: Section; label: string }[] = [
 
 /** B2B has Sectors and calls statuses Stages; it has no learning modes or institutions. */
 const B2B_HIDDEN: Section[] = ["learning_modes", "institutions", "certificate-templates"];
-function sectionsFor(isB2B: boolean, canTemplates: boolean): { key: Section; label: string }[] {
-  if (!isB2B) return SECTIONS.filter((s) => s.key !== "sectors" && (canTemplates || s.key !== "certificate-templates"));
+function sectionsFor(isB2B: boolean): { key: Section; label: string }[] {
+  if (!isB2B) return SECTIONS.filter((s) => s.key !== "sectors");
   return SECTIONS.filter((s) => !B2B_HIDDEN.includes(s.key)).map((s) =>
     s.key === "statuses" ? { ...s, label: "Stages" } : s,
   );
 }
+
+type VocabSection = keyof typeof SETTINGS_VOCAB_MODELS;
+
+function isVocab(section: Section): section is VocabSection {
+  return section in SETTINGS_VOCAB_MODELS;
+}
+
+/** add / change / delete of a vocabulary section's model. */
+function vocabRights(section: VocabSection, hasPerm: (perm: string) => boolean) {
+  const [app, model] = SETTINGS_VOCAB_MODELS[section].split(".");
+  const [add, change, del] = crudPerms(app, model);
+  return { add: hasPerm(add), change: hasPerm(change), delete: hasPerm(del) };
+}
+
+/** The pages with one right each (frontend-permissions.md A3). Seeing and saving go together. */
+const PAGE_CAP: Partial<Record<Section, Capability>> = {
+  storage: "settings.storage",
+  email: "settings.email",
+  messaging: "settings.messaging",
+  tidycal: "settings.tidycal",
+  fonepay: "settings.fonepay",
+  orbitchat: "settings.orbitchat",
+  organisation: "settings.organisation",
+  certificate: "settings.certificates",
+  "lead-exports": "settings.lead_exports",
+  workspaces: "workspaces.manage",
+};
 
 /* ------------------------------------------------------------ field schema */
 
@@ -373,18 +401,20 @@ function RowItem({
   meta,
   onEdit,
   onDelete,
-  canManage,
+  canEdit,
+  canDelete,
   locked,
 }: {
   row: Row;
   meta?: string;
   onEdit?: () => void;
   onDelete?: () => void;
-  canManage: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
   /** Backend-protected rows (e.g. protected lead sources) — delete is hidden. */
   locked?: boolean;
 }) {
-  const deletable = canManage && onDelete && !locked;
+  const deletable = canDelete && onDelete && !locked;
   return (
     <div className="bg-surface-container-low flex items-center justify-between gap-4 rounded-lg border p-3">
       <div className="flex min-w-0 items-center gap-2">
@@ -410,7 +440,7 @@ function RowItem({
         >
           {row.is_active === false ? "Inactive" : "Active"}
         </span>
-        {canManage && onEdit && (
+        {canEdit && onEdit && (
           <Button size="icon" variant="ghost" className="size-8" onClick={onEdit}>
             <Pencil className="size-4" />
           </Button>
@@ -431,13 +461,23 @@ export default function SettingsPage() {
   const asked = searchParams.get("section");
   // Cloud storage, SMS and WhatsApp, Workspaces and Organisation are shared; every other section is the open workspace's own.
   const { workspace, workspaces, isB2B } = useWorkspace();
-  // Certificate templates: admins, and anyone with a template right.
-  const sections = sectionsFor(isB2B, useCertificateTemplateRights().canOpen);
-  const [section, setSection] = useState<Section>(
-    sections.some((s) => s.key === asked) ? (asked as Section) : sections[0].key,
-  );
   const { can } = useRole();
-  const canManage = can("settings.view");
+  const { hasPerm } = useAuth();
+  // Certificate templates: admins, and anyone with a template right.
+  const canTemplates = useCertificateTemplateRights().canOpen;
+  // Each tab shows with its own right; vocabulary with any of add / change / delete of it.
+  const sections = sectionsFor(isB2B).filter((s) => {
+    if (s.key === "certificate-templates") return canTemplates;
+    if (isVocab(s.key)) return Object.values(vocabRights(s.key, hasPerm)).some(Boolean);
+    const cap = PAGE_CAP[s.key];
+    return cap ? can(cap) : false;
+  });
+  const [chosen, setSection] = useState<Section | null>(
+    sections.some((s) => s.key === asked) ? (asked as Section) : (sections[0]?.key ?? null),
+  );
+  // Rights can change while the page is open; fall back to the first tab still allowed.
+  const section: Section = sections.some((s) => s.key === chosen) ? chosen! : (sections[0]?.key ?? "sources");
+  const rights = isVocab(section) ? vocabRights(section, hasPerm) : { add: false, change: false, delete: false };
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<Row | null>(null);
@@ -476,7 +516,7 @@ export default function SettingsPage() {
   };
   const removeHook = REMOVE_BY_SECTION[section] ?? removeSource;
 
-  const heading = (sections.find((s) => s.key === section) ?? sections[0]).label;
+  const heading = (sections.find((s) => s.key === section) ?? sections[0])?.label ?? "Settings";
 
   function liveRows(): Row[] {
     switch (section) {
@@ -515,8 +555,6 @@ export default function SettingsPage() {
     section === "organisation" ||
     section === "lead-exports" ||
     section === "certificate";
-  const { user } = useAuth();
-  const canManageIntegrations = !!user?.is_staff;
   const shared =
     section === "storage" ||
     section === "messaging" ||
@@ -562,41 +600,40 @@ export default function SettingsPage() {
           </div>
         </Card>
 
-        {section === "actions" ? (
-          <ActionsSettingsPanel canManage={canManage} />
+        {sections.length === 0 ? (
+          <Card>
+            <CardContent className="text-muted-foreground py-10 text-center text-sm">
+              You don't have the rights for any settings.
+            </CardContent>
+          </Card>
+        ) : section === "actions" ? (
+          <ActionsSettingsPanel canAdd={rights.add} canChange={rights.change} canDelete={rights.delete} />
         ) : section === "certificate-templates" ? (
           <CertificateTemplatesSettingsPanel />
         ) : section === "automations" ? (
           <AutomationsSettingsPanel />
         ) : isSystem ? (
-          canManageIntegrations ? (
-            section === "storage" ? (
-              <StorageSettingsPanel />
-            ) : section === "organisation" ? (
-              <OrganisationSettingsPanel />
-            ) : section === "lead-exports" ? (
-              <LeadExportSettingsPanel />
-            ) : section === "certificate" ? (
-              <CertificateSettingsPanel />
-            ) : section === "workspaces" ? (
-              <WorkspacesSettingsPanel />
-            ) : section === "tidycal" ? (
-              <TidyCalSettingsPanel />
-            ) : section === "fonepay" ? (
-              <FonepaySettingsPanel />
-            ) : section === "messaging" ? (
-              <MessagingSettingsPanel />
-            ) : section === "orbitchat" ? (
-              <OrbitChatSettingsPanel />
-            ) : (
-              <EmailSettingsPanel />
-            )
+          // Only tabs the user has the right for are listed, so the panel can show.
+          section === "storage" ? (
+            <StorageSettingsPanel />
+          ) : section === "organisation" ? (
+            <OrganisationSettingsPanel />
+          ) : section === "lead-exports" ? (
+            <LeadExportSettingsPanel />
+          ) : section === "certificate" ? (
+            <CertificateSettingsPanel />
+          ) : section === "workspaces" ? (
+            <WorkspacesSettingsPanel />
+          ) : section === "tidycal" ? (
+            <TidyCalSettingsPanel />
+          ) : section === "fonepay" ? (
+            <FonepaySettingsPanel />
+          ) : section === "messaging" ? (
+            <MessagingSettingsPanel />
+          ) : section === "orbitchat" ? (
+            <OrbitChatSettingsPanel />
           ) : (
-            <Card>
-              <CardContent className="text-muted-foreground py-10 text-center text-sm">
-                Only administrators can manage this.
-              </CardContent>
-            </Card>
+            <EmailSettingsPanel />
           )
         ) : (
           <Card>
@@ -604,7 +641,7 @@ export default function SettingsPage() {
               <div>
                 <CardTitle className="text-base">{heading}</CardTitle>
               </div>
-              {canManage && (
+              {rights.add && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -623,7 +660,8 @@ export default function SettingsPage() {
                     <RowItem
                       key={r.id}
                       row={r}
-                      canManage={canManage}
+                      canEdit={rights.change}
+                      canDelete={rights.delete}
                       locked={r.is_protected === true}
                       meta={
                         section === "sectors"

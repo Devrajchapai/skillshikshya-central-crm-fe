@@ -1,4 +1,4 @@
-import type { BulkMessageTargets } from "@/types/messages";
+import type { BulkMessageTargets, MessageBatch } from "@/types/messages";
 
 /**
  * How many SMS a text takes: 160 plain English characters for one (153 each
@@ -38,6 +38,24 @@ export function openBatchProgress(id: number) {
   window.dispatchEvent(new CustomEvent("message-batch:open", { detail: id }));
 }
 
+/** Open a bulk email's progress and who got it, from anywhere. MessageHost shows it. */
+export function openEmailBatch(id: number) {
+  window.dispatchEvent(new CustomEvent("email-batch:open", { detail: id }));
+}
+
+/** "58 sent · 2 failed · 1 skipped": the counts worth showing, zeros left out (sent always shown). */
+export function sendCounts(parts: [number, string][]): string {
+  return parts
+    .filter(([n], i) => i === 0 || n > 0)
+    .map(([n, label]) => `${n} ${label}`)
+    .join(" · ");
+}
+
+/** The address/number box ("Also send to") is filled. */
+export function hasExtra(value: string | undefined): boolean {
+  return !!value && value.trim() !== "";
+}
+
 /** List the people a send left out (a toast's "See who"). MessageHost shows it. */
 export function showSkipped(title: string, people: { id: number; name: string; reason: string }[]) {
   window.dispatchEvent(new CustomEvent("message-batch:skipped", { detail: { title, people } }));
@@ -72,4 +90,11 @@ export function hasTextProblem(p: MessageTextProblems): boolean {
 export function fillSamples(text: string, variables: { key: string; sample: string }[]): string {
   const samples = new Map(variables.map((v) => [v.key, v.sample]));
   return text.replace(VARIABLE, (whole, key: string) => samples.get(key) ?? whole);
+}
+
+/** Who started an SMS / WhatsApp send: a person, or the morning payment reminder. */
+export function startedBy(batch: Pick<MessageBatch, "source" | "created_by" | "created_by_name">): string {
+  return batch.source === "reminder" || batch.created_by == null
+    ? "Payment reminder (automatic)"
+    : (batch.created_by_name ?? "someone");
 }

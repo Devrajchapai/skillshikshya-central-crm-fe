@@ -1,6 +1,7 @@
 import { AlertTriangle, BookmarkPlus, ChevronDown, Clock, MessageSquareText, Send } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ExtraRecipientsField } from "@/components/messages/extra-recipients-field";
 import { MessageTextField } from "@/components/messages/message-text-field";
 import { Segmented } from "@/components/segmented";
 import {
@@ -37,7 +38,15 @@ import {
   useSendableChannels,
 } from "@/hooks/use-messages";
 import { apiErrorMessage, fieldErrorsOf } from "@/lib/api";
-import { formatDuration, hasTextProblem, messageTextProblems, smsParts, targetCount } from "@/lib/messages";
+import {
+  formatDuration,
+  hasExtra,
+  hasTextProblem,
+  messageTextProblems,
+  smsParts,
+  targetCount,
+} from "@/lib/messages";
+import { extraBlocks } from "@/lib/sends";
 import { cn } from "@/lib/utils";
 import {
   CHANNEL_LABEL,
@@ -166,6 +175,9 @@ function Composer({
   const [gapMin, setGapMin] = useState(String(gapInfo.default_min));
   const [gapMax, setGapMax] = useState(String(gapInfo.default_max));
   const [confirm, setConfirm] = useState(false);
+  /** "Also send to": numbers typed in besides the people picked (bulk only). */
+  const [extra, setExtra] = useState("");
+  const [extraError, setExtraError] = useState("");
 
   const isBulk = bulk != null;
   const count = bulk ? targetCount(bulk) : 1;
@@ -198,8 +210,9 @@ function Composer({
       channel,
       text,
       ...(gapError ? {} : { gap_min: gMin, gap_max: gMax }),
+      ...(hasExtra(extra) ? { extra_numbers: extra } : {}),
     }),
-    [bulk, channel, text, gapError, gMin, gMax],
+    [bulk, channel, text, gapError, gMin, gMax, extra],
   );
   const sendBody = template != null ? { ...bulkBody, template } : bulkBody;
   const check = useBulkMessageCheck(bulkBody, isBulk);
@@ -208,16 +221,25 @@ function Composer({
   const sending = sendOne.isPending || sendMany.isPending;
 
   // A new channel: earlier server errors no longer apply.
-  useEffect(() => setErrors({}), [channel]);
+  useEffect(() => {
+    setErrors({});
+    setExtraError("");
+  }, [channel]);
 
   // For the confirm step: the server's figure (longest filled text) when there is one.
   const parts = channel === "sms" ? (isBulk ? (check.data?.sms_parts || smsParts(text)) : smsParts(text)) : null;
   const reach = isBulk ? (check.data?.sending ?? 0) : 1;
+  // What the check says of the typed-in numbers, and its refusal (e.g. more than 50).
+  const extraCheck = hasExtra(extra) ? check.data?.extra_numbers : undefined;
+  const shownExtraError = hasExtra(extra) ? extraError || fieldErrorsOf(check.error).extra_numbers : undefined;
+  const typedGoing = extraCheck?.sending.length ?? 0;
   const canSend =
     text.trim() !== "" &&
     !hasTextProblem(problems) &&
     !sending &&
-    (isBulk ? !gapError && check.data != null && reach > 0 : !askNumber || to.trim() !== "");
+    (isBulk
+      ? !gapError && check.data != null && reach > 0 && !extraBlocks(extra, extraCheck, shownExtraError)
+      : !askNumber || to.trim() !== "");
 
   function pickSaved(t: MessageTemplate) {
     setText(t.text);
@@ -228,8 +250,9 @@ function Composer({
     const fields = fieldErrorsOf(e);
     setErrors(fields);
     if (fields.to) setAskNumber(true);
-    if (Object.keys(fields).length === 0 || fields.channel) {
-      toast.error(apiErrorMessage(e, `Could not send the ${CHANNEL_LABEL[channel]}`));
+    if (fields.extra_numbers) setExtraError(fields.extra_numbers);
+    if (Object.keys(fields).length === 0 || fields.channel || fields.leads) {
+      toast.error(fields.leads || apiErrorMessage(e, `Could not send the ${CHANNEL_LABEL[channel]}`));
     }
   }
 
@@ -271,7 +294,9 @@ function Composer({
   const missing = check.data?.missing ?? [];
   const label = CHANNEL_LABEL[channel];
   const title = isBulk
-    ? `Message ${count} ${noun}${count === 1 ? "" : "s"}`
+    ? count > 0
+      ? `Message ${count} ${noun}${count === 1 ? "" : "s"}`
+      : `Send ${label}`
     : `${label} to ${lead?.name ?? "this lead"}`;
 
   return (
@@ -380,10 +405,30 @@ function Composer({
             </MessageTextField>
 
             {isBulk && (
+              <ExtraRecipientsField
+                id="message-extra"
+                kind={channel}
+                value={extra}
+                onChange={(v) => {
+                  setExtra(v);
+                  setExtraError("");
+                }}
+                check={extraCheck}
+                error={shownExtraError}
+              />
+            )}
+
+            {isBulk && (
               <div className="bg-muted/40 space-y-2 rounded-lg border p-3 text-sm">
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-medium">
-                    {check.data ? `Goes to ${reach} ${reach === 1 ? "person" : "people"}` : "Checking who gets it…"}
+                    {check.data
+                      ? `Goes to ${reach} ${reach === 1 ? "person" : "people"}${
+                          typedGoing > 0 ? ` (${typedGoing} typed in)` : ""
+                        }`
+                      : count > 0 || hasExtra(extra)
+                        ? "Checking who gets it…"
+                        : "Type a number above to send."}
                   </span>
                   {noPhone.length > 0 && (
                     <PeopleLink
@@ -532,6 +577,7 @@ export function MessageComposer({
   ...props
 }: MessageComposerProps & { open: boolean; channel: MessageChannel | null }) {
   if (!open || channel == null) return null;
-  if (!props.lead && (!props.bulk || targetCount(props.bulk) === 0)) return null;
+  // A bulk send may go to typed-in numbers only, with no one picked.
+  if (!props.lead && !props.bulk) return null;
   return <Composer channel={channel} {...props} />;
 }
