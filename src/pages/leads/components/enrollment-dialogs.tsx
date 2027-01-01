@@ -31,6 +31,7 @@ import { formatDateToNepalIso, formatNPR, toNepalIso } from "@/lib/leads-format"
 import { batchOption, localToday, takesNoOne } from "@/lib/seats";
 import { EnrollDialog } from "./enroll-dialog";
 import { lastAccount } from "@/lib/last-account";
+import { paymentRoom } from "@/lib/payment-room";
 import { AccountChips, PillButton } from "./payment-fields";
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -39,14 +40,6 @@ const round = (n: number) => Math.round(n * 100) / 100;
 function FieldError({ children }: { children?: string | null }) {
   if (!children) return null;
   return <p className="text-destructive text-xs">{children}</p>;
-}
-
-/** Why a payment amount can't be taken, checked against what is left to pay. */
-function paymentAmountError(amount: string | undefined, left: number | null) {
-  if (left == null) return null;
-  if (left <= 0) return "Nothing left to pay";
-  if (Number(amount) > left) return `More than left to pay (${formatNPR(left)})`;
-  return null;
 }
 
 /**
@@ -343,7 +336,7 @@ function PaymentForm({
   // Money comes in on an enrollment that is still open.
   const enrollments = enrollmentsQ.enrollments.filter((e) => e.status !== "cancelled");
   const target = enrollmentsQ.enrollments.find((e) => e.id === effectiveEnrollmentId);
-  const left = target ? Number(target.remaining_amount) : null;
+  const room = target ? paymentRoom(Number(target.remaining_amount), Number(target.pending_total ?? 0)) : null;
 
   const [amount, setAmount] = useState("");
   // Local time with the Nepal offset, so the box shows the time on the clock.
@@ -351,7 +344,7 @@ function PaymentForm({
   const [account, setAccount] = useState<number | null>(lastAccount);
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
-  const amountError = amount ? paymentAmountError(amount, left) : left != null && left <= 0 ? "Nothing left to pay" : null;
+  const amountError = room?.error(amount) ?? null;
   const addPayment = useAddPayment(effectiveLeadId, effectiveEnrollmentId);
   const saving = addPayment.isPending;
 
@@ -452,8 +445,8 @@ function PaymentForm({
                 <Label htmlFor="payment-amount" required>
                   Amount
                 </Label>
-                {left != null && left > 0 && (
-                  <PillButton className="-my-1 px-2 py-0.5" onClick={() => setAmount(String(left))}>
+                {room != null && room.now > 0 && (
+                  <PillButton className="-my-1 px-2 py-0.5" onClick={() => setAmount(String(room.now))}>
                     Full
                   </PillButton>
                 )}
@@ -469,7 +462,7 @@ function PaymentForm({
               {amountError ? (
                 <FieldError>{amountError}</FieldError>
               ) : (
-                left != null && <p className="text-muted-foreground text-xs">Left to pay {formatNPR(left)}</p>
+                room != null && <p className="text-muted-foreground text-xs">{room.hint}</p>
               )}
             </div>
             <div className="grid gap-2">

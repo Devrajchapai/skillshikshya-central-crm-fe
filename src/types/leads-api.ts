@@ -580,6 +580,8 @@ export interface ApiEnrollment {
   agreed_amount: string;
   remarks: string | null;
   total_paid: string;
+  /** Payments not confirmed yet: remaining_amount less this can be taken now. */
+  pending_total?: string;
   /** Sums of the money entries (see ApiAdjustment). */
   extra_charges_total?: string;
   discounts_total?: string;

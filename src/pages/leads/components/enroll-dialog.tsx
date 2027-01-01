@@ -47,6 +47,7 @@ import { batchOption, localToday, takesNoOne } from "@/lib/seats";
 import type { ApiDuePart, ApiEnrollment } from "@/types/leads-api";
 import { DuePartsEditor } from "./due-dates";
 import { lastAccount } from "@/lib/last-account";
+import { paymentRoom } from "@/lib/payment-room";
 import { AccountChips, PillButton } from "./payment-fields";
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -225,15 +226,15 @@ function EnrollForm({
   const [account, setAccount] = useState<number | null>(lastAccount);
   const [reference, setReference] = useState("");
   const leftToPay = Math.max(round(total - Math.max(netPaid, 0) - settled), 0);
+  // A pending enrollment may have payments not confirmed yet: they can't be taken twice.
+  const pendingTotal = Number(pending?.pending_total ?? 0);
+  const room = paymentRoom(leftToPay, pendingTotal);
   const amountN = Number(amount || 0);
-  const amountError =
-    takesPayment && amount
-      ? amountN <= 0
-        ? "Enter an amount above 0"
-        : amountN > leftToPay
-          ? `More than left to pay (${formatNPR(leftToPay)})`
-          : null
-      : null;
+  const amountError = !takesPayment
+    ? null
+    : amount && amountN <= 0
+      ? "Enter an amount above 0"
+      : room.error(amount);
   const firstAmount = takesPayment && !amountError ? amountN : 0;
   const balance = Math.max(round(leftToPay - firstAmount), 0);
 
@@ -528,8 +529,8 @@ function EnrollForm({
                   <Label htmlFor="enroll-amount" required>
                     Amount
                   </Label>
-                  {leftToPay > 0 && (
-                    <PillButton className="-my-1 px-2 py-0.5" onClick={() => setAmount(String(leftToPay))}>
+                  {room.now > 0 && (
+                    <PillButton className="-my-1 px-2 py-0.5" onClick={() => setAmount(String(room.now))}>
                       Full
                     </PillButton>
                   )}
@@ -542,7 +543,11 @@ function EnrollForm({
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                 />
-                <FieldError>{amountError}</FieldError>
+                {amountError ? (
+                  <FieldError>{amountError}</FieldError>
+                ) : (
+                  pendingTotal > 0 && <p className="text-muted-foreground text-xs">{room.hint}</p>
+                )}
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="enroll-reference">Reference</Label>
